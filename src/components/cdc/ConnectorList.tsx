@@ -1,0 +1,154 @@
+import { useState } from "react";
+import { Plus, Pencil, Trash2, Play, Pause, AlertCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { toast } from "sonner";
+import { type Connector, mockConnectors } from "@/lib/mock-data";
+
+export function ConnectorList() {
+  const [connectors, setConnectors] = useState<Connector[]>(mockConnectors);
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+
+  const statusIcon = (status: string) => {
+    switch (status) {
+      case "running":
+        return <Play className="h-3 w-3" />;
+      case "paused":
+        return <Pause className="h-3 w-3" />;
+      case "failed":
+        return <AlertCircle className="h-3 w-3" />;
+      default:
+        return null;
+    }
+  };
+
+  const statusVariant = (status: string) => {
+    switch (status) {
+      case "running":
+        return "default" as const;
+      case "paused":
+        return "secondary" as const;
+      case "failed":
+        return "destructive" as const;
+      default:
+        return "outline" as const;
+    }
+  };
+
+  const handleDelete = (name: string) => {
+    setConnectors((prev) => prev.filter((c) => c.name !== name));
+    setDeleteTarget(null);
+    toast.success(`Connector "${name}" berhasil dihapus`);
+  };
+
+  return (
+    <section>
+      <div className="mb-4 flex items-center justify-between">
+        <div>
+          <h2 className="text-xl font-semibold text-foreground">List All Connectors</h2>
+          <p className="text-sm text-muted-foreground">
+            Daftar connector CDC yang terdaftar
+          </p>
+        </div>
+        <Button size="sm" onClick={() => toast.info("Fitur tambah connector akan datang")}>
+          <Plus className="mr-2 h-4 w-4" />
+          Add Connector
+        </Button>
+      </div>
+
+      <div className="rounded-lg border border-border bg-card overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow className="bg-muted/50">
+              <TableHead className="font-medium">Nama Connector</TableHead>
+              <TableHead className="font-medium">Tipe</TableHead>
+              <TableHead className="font-medium">Database</TableHead>
+              <TableHead className="font-medium">Status</TableHead>
+              <TableHead className="text-right font-medium">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {connectors.map((connector) => (
+              <TableRow key={connector.name} className="hover:bg-muted/30">
+                <TableCell className="font-mono text-sm">{connector.name}</TableCell>
+                <TableCell>
+                  <Badge variant="outline" className="capitalize">
+                    {connector.type}
+                  </Badge>
+                </TableCell>
+                <TableCell className="text-sm text-muted-foreground">
+                  {connector.dbType}
+                </TableCell>
+                <TableCell>
+                  <Badge variant={statusVariant(connector.status)} className="gap-1 capitalize">
+                    {statusIcon(connector.status)}
+                    {connector.status}
+                  </Badge>
+                </TableCell>
+                <TableCell className="text-right">
+                  <div className="flex justify-end gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8"
+                      onClick={() => toast.info("Fitur edit akan datang")}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 text-destructive hover:text-destructive"
+                      onClick={() => setDeleteTarget(connector.name)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+
+      <AlertDialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Hapus Connector?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Connector <span className="font-mono font-semibold">{deleteTarget}</span> akan
+              dihapus secara permanen. Aksi ini tidak dapat dibatalkan.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => deleteTarget && handleDelete(deleteTarget)}
+            >
+              Hapus
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  );
+}
