@@ -1,0 +1,128 @@
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from typing import Optional, Dict, Any, List
+from db_utils import get_connection, execute_query, fetch_table_data
+
+app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+class ConnectionRequest(BaseModel):
+    type: str
+    host: str
+    port: str
+    database: str
+    username: str
+    password: str
+    schema_name: Optional[str] = None
+    table_name: Optional[str] = None
+
+class QueryRequest(BaseModel):
+    connection_details: ConnectionRequest
+    query: str
+
+@app.post("/connect")
+def test_connection(request: ConnectionRequest):
+    try:
+        conn = get_connection(request.dict())
+        conn.close()
+        return {"message": "Connection successful"}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/table-data")
+def get_table_data(request: ConnectionRequest):
+    if not request.table_name:
+        raise HTTPException(status_code=400, detail="Table name is required")
+        
+    try:
+        data = fetch_table_data(
+            request.dict(), 
+            request.schema_name, 
+            request.table_name
+        )
+        return data
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/execute-query")
+def execute_sql_query(request: QueryRequest):
+    try:
+        result = execute_query(request.connection_details.dict(), request.query)
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/connectors")
+def get_connectors():
+    try:
+        import requests
+        base_url = "http://76.13.21.134:8083"
+        response = requests.get(f"{base_url}/connectors")
+        if response.status_code != 200:
+             raise HTTPException(status_code=500, detail="Failed to fetch connectors")
+        
+        connectors_list = response.json()
+        result = []
+        
+        for name in connectors_list:
+            status_resp = requests.get(f"{base_url}/connectors/{name}/status")
+            if status_resp.status_code == 200:
+                status_data = status_resp.json()
+                connector_type = status_data.get("type", "source") # Default to source
+                
+                # Infer DB type from name (simple heuristic)
+                db_type = "Unknown"
+                lower_name = name.lower()
+                if "postgres" in lower_name:
+                    db_type = "PostgreSQL"
+                elif "mysql" in lower_name:
+                    db_type = "MySQL"
+                elif "mssql" in lower_name or "sqlserver" in lower_name:
+                    db_type = "SQL Server"
+                elif "oracle" in lower_name:
+                    db_type = "Oracle"
+                elif "mongo" in lower_name:
+                    db_type = "MongoDB"
+                
+                # Normalize state
+                state = "failed"
+                # Check connector state
+                conn_state = status_data.get("connector", {}).get("state", "").upper()
+                # Check tasks state - if any task is FAILED, overall is FAILED. If all RUNNING, then RUNNING.
+                tasks = status_data.get("tasks", [])
+                
+                if conn_state == "RUNNING":
+                    state = "running"
+                    for task in tasks:
+                        if task.get("state") == "FAILED":
+                            state = "failed"
+                            break
+                        elif task.get("state") == "PAUSED":
+                            state = "paused"
+                elif conn_state == "PAUSED":
+                    state = "paused"
+                elif conn_state == "FAILED":
+                    state = "failed"
+
+                result.append({
+                    "name": name,
+                    "type": connector_type,
+                    "dbType": db_type,
+                    "status": state
+                })
+        
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
