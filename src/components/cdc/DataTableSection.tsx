@@ -27,7 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { type TableRow as TRow, mockSourceTableData, mockSinkTableData } from "@/lib/mock-data";
+import { type TableRow as TRow, mockSourceTableData, mockSinkTableData, type DatabaseConfig } from "@/lib/mock-data";
 
 interface DataTableSectionProps {
   side: "source" | "sink";
@@ -35,10 +35,11 @@ interface DataTableSectionProps {
 
 type SortDir = "asc" | "desc" | null;
 
-export function DataTableSection({ side }: DataTableSectionProps) {
+export function DataTableSection({ side, connectionConfig }: DataTableSectionProps & { connectionConfig?: DatabaseConfig }) {
   const isSource = side === "source";
   const rawData = isSource ? mockSourceTableData : mockSinkTableData;
 
+  const [tableData, setTableData] = useState<any[]>([]);
   const [showTable, setShowTable] = useState(false);
   const [search, setSearch] = useState("");
   const [sortCol, setSortCol] = useState<string | null>(null);
@@ -47,15 +48,19 @@ export function DataTableSection({ side }: DataTableSectionProps) {
   const [pageSize, setPageSize] = useState(10);
   const [isLoading, setIsLoading] = useState(false);
 
-  const columns = rawData.length > 0 ? Object.keys(rawData[0]) : [];
+  // Use backend data if available, fall back to mock data
+  const dataToDisplay = tableData.length > 0 ? tableData : (showTable ? [] : rawData);
+  // Note: Simplified for logic. If connected, we show empty initially until fetch.
+
+  const columns = dataToDisplay.length > 0 ? Object.keys(dataToDisplay[0]) : [];
 
   const filtered = useMemo(() => {
-    if (!search) return rawData;
+    if (!search) return dataToDisplay;
     const q = search.toLowerCase();
-    return rawData.filter((row) =>
+    return dataToDisplay.filter((row) =>
       Object.values(row).some((v) => String(v).toLowerCase().includes(q))
     );
-  }, [rawData, search]);
+  }, [dataToDisplay, search]);
 
   const sorted = useMemo(() => {
     if (!sortCol || !sortDir) return filtered;
@@ -87,11 +92,42 @@ export function DataTableSection({ side }: DataTableSectionProps) {
   };
 
   const handleShowTable = async () => {
+    if (!connectionConfig) {
+      toast.error("Silakan hubungkan database terlebih dahulu");
+      return;
+    }
+
     setIsLoading(true);
-    await new Promise((r) => setTimeout(r, 800));
-    setShowTable(true);
-    setIsLoading(false);
-    toast.success(`${isSource ? "Source" : "Sink"} table data loaded!`);
+    try {
+      const response = await fetch("http://localhost:8000/table-data", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: connectionConfig.type,
+          host: connectionConfig.host,
+          port: connectionConfig.port,
+          database: connectionConfig.database,
+          username: connectionConfig.username,
+          password: connectionConfig.password,
+          schema_name: connectionConfig.schema,
+          table_name: connectionConfig.table
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.detail || "Failed to fetch data");
+      }
+
+      const data = await response.json();
+      setTableData(data);
+      setShowTable(true);
+      toast.success(`${isSource ? "Source" : "Sink"} table data loaded!`);
+    } catch (error: any) {
+      toast.error(`Gagal memuat data: ${error.message}`);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const SortIcon = ({ col }: { col: string }) => {

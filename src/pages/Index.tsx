@@ -1,12 +1,16 @@
+import { useState } from "react";
 import { Header } from "@/components/cdc/Header";
 import { ConnectorList } from "@/components/cdc/ConnectorList";
 import { DatabaseConnection } from "@/components/cdc/DatabaseConnection";
-import { ConfigurationForm } from "@/components/cdc/ConfigurationForm";
 import { DataTableSection } from "@/components/cdc/DataTableSection";
 import { QueryExecutor } from "@/components/cdc/QueryExecutor";
 import { Separator } from "@/components/ui/separator";
+import { type DatabaseConfig } from "@/lib/mock-data";
 
 const Index = () => {
+  const [sourceConfig, setSourceConfig] = useState<DatabaseConfig>();
+  const [sinkConfig, setSinkConfig] = useState<DatabaseConfig>();
+
   return (
     <div className="min-h-screen bg-background">
       <Header />
@@ -26,24 +30,8 @@ const Index = () => {
             </p>
           </div>
           <div className="grid gap-6 md:grid-cols-2">
-            <DatabaseConnection side="source" />
-            <DatabaseConnection side="sink" />
-          </div>
-        </section>
-
-        <Separator />
-
-        {/* Section 3: Configuration — Source & Sink */}
-        <section>
-          <div className="mb-4">
-            <h2 className="text-xl font-semibold text-foreground">Configuration</h2>
-            <p className="text-sm text-muted-foreground">
-              Konfigurasi detail untuk source dan sink connector
-            </p>
-          </div>
-          <div className="grid gap-6 md:grid-cols-2">
-            <ConfigurationForm side="source" />
-            <ConfigurationForm side="sink" />
+            <DatabaseConnection side="source" onConnect={setSourceConfig} />
+            <DatabaseConnection side="sink" onConnect={setSinkConfig} />
           </div>
         </section>
 
@@ -58,8 +46,8 @@ const Index = () => {
             </p>
           </div>
           <div className="grid gap-6 md:grid-cols-2">
-            <DataTableSection side="source" />
-            <DataTableSection side="sink" />
+            <DataTableSection side="source" connectionConfig={sourceConfig} />
+            <DataTableSection side="sink" connectionConfig={sinkConfig} />
           </div>
         </section>
 
@@ -74,8 +62,8 @@ const Index = () => {
             </p>
           </div>
           <div className="grid gap-6 md:grid-cols-2">
-            <QueryExecutor side="source" />
-            <QueryExecutor side="sink" />
+            <QueryExecutor side="source" connectionConfig={sourceConfig} />
+            <QueryExecutor side="sink" connectionConfig={sinkConfig} />
           </div>
         </section>
       </main>

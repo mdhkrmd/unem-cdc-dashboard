@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Plus, Pencil, Trash2, Play, Pause, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -21,11 +21,43 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
-import { type Connector, mockConnectors } from "@/lib/mock-data";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@/components/ui/tabs";
+import { ConfigurationForm } from "./ConfigurationForm";
+import { type Connector } from "@/lib/mock-data";
 
 export function ConnectorList() {
-  const [connectors, setConnectors] = useState<Connector[]>(mockConnectors);
+  const [connectors, setConnectors] = useState<Connector[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+
+  useEffect(() => {
+    const fetchConnectors = async () => {
+      try {
+        const response = await fetch("http://localhost:8000/connectors");
+        if (!response.ok) throw new Error("Failed to fetch connectors");
+        const data = await response.json();
+        setConnectors(data);
+      } catch (error) {
+        console.error("Error fetching connectors:", error);
+        toast.error("Gagal mengambil data connector dari backend");
+      }
+    };
+
+    fetchConnectors();
+    const interval = setInterval(fetchConnectors, 5000); // Poll every 5 seconds
+    return () => clearInterval(interval);
+  }, []);
 
   const statusIcon = (status: string) => {
     switch (status) {
@@ -68,10 +100,31 @@ export function ConnectorList() {
             Daftar connector CDC yang terdaftar
           </p>
         </div>
-        <Button size="sm" onClick={() => toast.info("Fitur tambah connector akan datang")}>
-          <Plus className="mr-2 h-4 w-4" />
-          Add Connector
-        </Button>
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button size="sm">
+              <Plus className="mr-2 h-4 w-4" />
+              Add Connector
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Add New Connector</DialogTitle>
+            </DialogHeader>
+            <Tabs defaultValue="source" className="w-full">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="source">Source Configuration</TabsTrigger>
+                <TabsTrigger value="sink">Sink Configuration</TabsTrigger>
+              </TabsList>
+              <TabsContent value="source">
+                <ConfigurationForm side="source" />
+              </TabsContent>
+              <TabsContent value="sink">
+                <ConfigurationForm side="sink" />
+              </TabsContent>
+            </Tabs>
+          </DialogContent>
+        </Dialog>
       </div>
 
       <div className="rounded-lg border border-border bg-card overflow-hidden">

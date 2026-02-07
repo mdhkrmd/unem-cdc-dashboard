@@ -32,6 +32,8 @@ export function DatabaseConnection({ side, onConnect }: DatabaseConnectionProps)
     database: "",
     username: "",
     password: "",
+    schema: "",
+    table: "",
   });
   const [isConnecting, setIsConnecting] = useState(false);
 
@@ -52,12 +54,36 @@ export function DatabaseConnection({ side, onConnect }: DatabaseConnectionProps)
       toast.error("Mohon isi semua field yang wajib diisi");
       return;
     }
+
     setIsConnecting(true);
-    // Simulate connection delay
-    await new Promise((r) => setTimeout(r, 1500));
-    setIsConnecting(false);
-    toast.success(`${side === "source" ? "Source" : "Sink"} database berhasil terkoneksi!`);
-    onConnect?.(config);
+    try {
+      const response = await fetch("http://localhost:8000/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: config.type,
+          host: config.host,
+          port: config.port,
+          database: config.database,
+          username: config.username,
+          password: config.password,
+          schema_name: config.schema,
+          table_name: config.table
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.detail || "Connection failed");
+      }
+
+      toast.success(`${side === "source" ? "Source" : "Sink"} database berhasil terkoneksi!`);
+      onConnect?.(config);
+    } catch (error: any) {
+      toast.error(`Koneksi Gagal: ${error.message}`);
+    } finally {
+      setIsConnecting(false);
+    }
   };
 
   const isSource = side === "source";
@@ -123,6 +149,27 @@ export function DatabaseConnection({ side, onConnect }: DatabaseConnectionProps)
             value={config.database}
             onChange={(e) => handleChange("database", e.target.value)}
           />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <Label className="text-xs font-medium text-muted-foreground">Schema (Optional)</Label>
+            <Input
+              className="mt-1 bg-background font-mono text-sm"
+              placeholder="public"
+              value={config.schema || ""}
+              onChange={(e) => handleChange("schema", e.target.value)}
+            />
+          </div>
+          <div>
+            <Label className="text-xs font-medium text-muted-foreground">Table Name (Optional)</Label>
+            <Input
+              className="mt-1 bg-background font-mono text-sm"
+              placeholder="users"
+              value={config.table || ""}
+              onChange={(e) => handleChange("table", e.target.value)}
+            />
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
