@@ -9,22 +9,64 @@ import { defaultSourceConfig, defaultSinkConfig } from "@/lib/mock-data";
 
 interface ConfigurationFormProps {
   side: "source" | "sink";
+  onSuccess?: () => void;
 }
 
-export function ConfigurationForm({ side }: ConfigurationFormProps) {
+export function ConfigurationForm({ side, onSuccess }: ConfigurationFormProps) {
   const isSource = side === "source";
   const defaults = isSource ? defaultSourceConfig : defaultSinkConfig;
   const [config, setConfig] = useState<Record<string, string>>(defaults);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleChange = (key: string, value: string) => {
     setConfig((prev) => ({ ...prev, [key]: value }));
   };
 
-  const handleSubmit = () => {
-    toast.success(
-      `Konfigurasi ${isSource ? "Source" : "Sink"} berhasil disimpan!`
-    );
-    console.log(`${side} config:`, config);
+  const handleSubmit = async () => {
+    const connectorName = (config.name || "").trim();
+    if (!connectorName) {
+      toast.error("Nama connector wajib diisi");
+      return;
+    }
+
+    const payload = {
+      name: connectorName,
+      config: Object.fromEntries(
+        Object.entries(config).filter(([_, value]) => value !== "")
+      ),
+    };
+
+    try {
+      setIsSubmitting(true);
+      const response = await fetch("http://localhost:8000/connectors", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        const errorMessage =
+          errorData?.detail?.message ||
+          errorData?.detail ||
+          "Gagal menambahkan connector";
+        throw new Error(
+          typeof errorMessage === "string"
+            ? errorMessage
+            : JSON.stringify(errorMessage)
+        );
+      }
+
+      toast.success(`Connector ${connectorName} berhasil ditambahkan`);
+      onSuccess?.();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown error";
+      toast.error(`Gagal menambahkan connector: ${message}`);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -61,9 +103,9 @@ export function ConfigurationForm({ side }: ConfigurationFormProps) {
         </div>
       </ScrollArea>
 
-      <Button className="mt-4 w-full" onClick={handleSubmit}>
+      <Button className="mt-4 w-full" onClick={handleSubmit} disabled={isSubmitting}>
         <Send className="mr-2 h-4 w-4" />
-        Apply Configuration
+        {isSubmitting ? "Applying..." : "Apply Configuration"}
       </Button>
     </div>
   );

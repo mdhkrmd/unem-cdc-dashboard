@@ -41,19 +41,19 @@ export function ConnectorList() {
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
-  useEffect(() => {
-    const fetchConnectors = async () => {
-      try {
-        const response = await fetch("http://localhost:8000/connectors");
-        if (!response.ok) throw new Error("Failed to fetch connectors");
-        const data = await response.json();
-        setConnectors(data);
-      } catch (error) {
-        console.error("Error fetching connectors:", error);
-        toast.error("Gagal mengambil data connector dari backend");
-      }
-    };
+  const fetchConnectors = async () => {
+    try {
+      const response = await fetch("http://localhost:8000/connectors");
+      if (!response.ok) throw new Error("Failed to fetch connectors");
+      const data = await response.json();
+      setConnectors(data);
+    } catch (error) {
+      console.error("Error fetching connectors:", error);
+      toast.error("Gagal mengambil data connector dari backend");
+    }
+  };
 
+  useEffect(() => {
     fetchConnectors();
     const interval = setInterval(fetchConnectors, 5000); // Poll every 5 seconds
     return () => clearInterval(interval);
@@ -85,10 +85,33 @@ export function ConnectorList() {
     }
   };
 
-  const handleDelete = (name: string) => {
-    setConnectors((prev) => prev.filter((c) => c.name !== name));
-    setDeleteTarget(null);
-    toast.success(`Connector "${name}" berhasil dihapus`);
+  const handleDelete = async (name: string) => {
+    try {
+      const response = await fetch(
+        `http://localhost:8000/connectors/${encodeURIComponent(name)}`,
+        { method: "DELETE" }
+      );
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        const errorMessage =
+          errorData?.detail?.message ||
+          errorData?.detail ||
+          "Gagal menghapus connector";
+        throw new Error(
+          typeof errorMessage === "string"
+            ? errorMessage
+            : JSON.stringify(errorMessage)
+        );
+      }
+
+      setDeleteTarget(null);
+      toast.success(`Connector "${name}" berhasil dihapus`);
+      await fetchConnectors();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown error";
+      toast.error(`Gagal menghapus connector: ${message}`);
+    }
   };
 
   return (
@@ -117,10 +140,10 @@ export function ConnectorList() {
                 <TabsTrigger value="sink">Sink Configuration</TabsTrigger>
               </TabsList>
               <TabsContent value="source">
-                <ConfigurationForm side="source" />
+                <ConfigurationForm side="source" onSuccess={fetchConnectors} />
               </TabsContent>
               <TabsContent value="sink">
-                <ConfigurationForm side="sink" />
+                <ConfigurationForm side="sink" onSuccess={fetchConnectors} />
               </TabsContent>
             </Tabs>
           </DialogContent>

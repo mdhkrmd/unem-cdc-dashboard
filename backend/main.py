@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
 from db_utils import get_connection, execute_query, fetch_table_data
+from urllib.parse import quote
 
 app = FastAPI()
 
@@ -14,6 +15,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 class ConnectionRequest(BaseModel):
     type: str
     host: str
@@ -24,9 +26,20 @@ class ConnectionRequest(BaseModel):
     schema_name: Optional[str] = None
     table_name: Optional[str] = None
 
+
 class QueryRequest(BaseModel):
     connection_details: ConnectionRequest
     query: str
+
+
+class ConnectorConfigRequest(BaseModel):
+    name: str
+    config: Dict[str, Any]
+
+
+def _kafka_connect_base_url() -> str:
+    return "http://76.13.21.134:8083"
+
 
 @app.post("/connect")
 def test_connection(request: ConnectionRequest):
@@ -37,20 +50,18 @@ def test_connection(request: ConnectionRequest):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+
 @app.post("/table-data")
 def get_table_data(request: ConnectionRequest):
     if not request.table_name:
         raise HTTPException(status_code=400, detail="Table name is required")
-        
+
     try:
-        data = fetch_table_data(
-            request.dict(), 
-            request.schema_name, 
-            request.table_name
-        )
+        data = fetch_table_data(request.dict(), request.schema_name, request.table_name)
         return data
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
 
 @app.post("/execute-query")
 def execute_sql_query(request: QueryRequest):
@@ -60,24 +71,26 @@ def execute_sql_query(request: QueryRequest):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+
 @app.get("/connectors")
 def get_connectors():
     try:
         import requests
-        base_url = "http://76.13.21.134:8083"
+
+        base_url = _kafka_connect_base_url()
         response = requests.get(f"{base_url}/connectors")
         if response.status_code != 200:
-             raise HTTPException(status_code=500, detail="Failed to fetch connectors")
-        
+            raise HTTPException(status_code=500, detail="Failed to fetch connectors")
+
         connectors_list = response.json()
         result = []
-        
+
         for name in connectors_list:
             status_resp = requests.get(f"{base_url}/connectors/{name}/status")
             if status_resp.status_code == 200:
                 status_data = status_resp.json()
-                connector_type = status_data.get("type", "source") # Default to source
-                
+                connector_type = status_data.get("type", "source")  # Default to source
+
                 # Infer DB type from name (simple heuristic)
                 db_type = "Unknown"
                 lower_name = name.lower()
@@ -91,14 +104,14 @@ def get_connectors():
                     db_type = "Oracle"
                 elif "mongo" in lower_name:
                     db_type = "MongoDB"
-                
+
                 # Normalize state
                 state = "failed"
                 # Check connector state
                 conn_state = status_data.get("connector", {}).get("state", "").upper()
                 # Check tasks state - if any task is FAILED, overall is FAILED. If all RUNNING, then RUNNING.
                 tasks = status_data.get("tasks", [])
-                
+
                 if conn_state == "RUNNING":
                     state = "running"
                     for task in tasks:
@@ -112,17 +125,82 @@ def get_connectors():
                 elif conn_state == "FAILED":
                     state = "failed"
 
-                result.append({
-                    "name": name,
-                    "type": connector_type,
-                    "dbType": db_type,
-                    "status": state
-                })
-        
+                result.append(
+                    {
+                        "name": name,
+                        "type": connector_type,
+                        "dbType": db_type,
+                        "status": state,
+                    }
+                )
+
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
+@app.post("/connectors")
+def create_connector(request: ConnectorConfigRequest):
+    try:
+        import requests
+
+        connector_name = request.name.strip()
+        if not connector_name:
+            raise HTTPException(status_code=400, detail="Connector name is required")
+
+        if not isinstance(request.config, dict) or not request.config:
+            raise HTTPException(status_code=400, detail="Connector config is required")
+
+        payload = {"name": connector_name, "config": request.config}
+
+        base_url = _kafka_connect_base_url()
+        response = requests.post(f"{base_url}/connectors", json=payload)
+
+        if response.status_code not in (200, 201):
+            try:
+                error_detail = response.json()
+            except Exception:
+                error_detail = response.text or "Failed to create connector"
+            raise HTTPException(status_code=response.status_code, detail=error_detail)
+
+        return {
+            "message": f"Connector '{connector_name}' created successfully",
+            "data": response.json(),
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.delete("/connectors/{connector_name}")
+def delete_connector(connector_name: str):
+    try:
+        import requests
+
+        normalized_name = connector_name.strip()
+        if not normalized_name:
+            raise HTTPException(status_code=400, detail="Connector name is required")
+
+        encoded_name = quote(normalized_name, safe="")
+        base_url = _kafka_connect_base_url()
+        response = requests.delete(f"{base_url}/connectors/{encoded_name}")
+
+        if response.status_code not in (200, 202, 204):
+            try:
+                error_detail = response.json()
+            except Exception:
+                error_detail = response.text or "Failed to delete connector"
+            raise HTTPException(status_code=response.status_code, detail=error_detail)
+
+        return {"message": f"Connector '{normalized_name}' deleted successfully"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run(app, host="0.0.0.0", port=8000)
