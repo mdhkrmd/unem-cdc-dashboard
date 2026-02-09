@@ -1,0 +1,10 @@
+.git
+.gitignore
+node_modules
+dist
+npm-debug.log*
+.ruff_cache
+backend/__pycache__
+backend/*.pyc
+backend/.venv
+.venv

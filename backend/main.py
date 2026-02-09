@@ -4,6 +4,7 @@ from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
 from db_utils import get_connection, execute_query, fetch_table_data
 from urllib.parse import quote
+import os
 
 app = FastAPI()
 
@@ -42,7 +43,7 @@ class ConnectorUpdateRequest(BaseModel):
 
 
 def _kafka_connect_base_url() -> str:
-    return "http://76.13.21.134:8083"
+    return os.getenv("KAFKA_CONNECT_URL", "http://76.13.21.134:8083")
 
 
 @app.post("/connect")

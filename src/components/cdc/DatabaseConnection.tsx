@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { type DatabaseConfig } from "@/lib/mock-data";
+import { apiUrl } from "@/lib/api";
 
 interface DatabaseConnectionProps {
   side: "source" | "sink";
@@ -57,7 +58,7 @@ export function DatabaseConnection({ side, onConnect }: DatabaseConnectionProps)
 
     setIsConnecting(true);
     try {
-      const response = await fetch("http://localhost:8000/connect", {
+      const response = await fetch(apiUrl("/connect"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

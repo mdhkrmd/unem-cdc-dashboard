@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { mockQueryResult, type DatabaseConfig } from "@/lib/mock-data";
+import { apiUrl } from "@/lib/api";
 
 interface QueryExecutorProps {
   side: "source" | "sink";
@@ -54,7 +55,7 @@ export function QueryExecutor({ side, connectionConfig }: QueryExecutorProps) {
 
     setIsExecuting(true);
     try {
-      const response = await fetch("http://localhost:8000/execute-query", {
+      const response = await fetch(apiUrl("/execute-query"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

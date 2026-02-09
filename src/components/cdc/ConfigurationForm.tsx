@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { apiUrl } from "@/lib/api";
 import {
   Collapsible,
   CollapsibleContent,
@@ -403,12 +404,12 @@ export function ConfigurationForm({
       const requestConfig =
         mode === "edit"
           ? {
-              url: `http://localhost:8000/connectors/${encodeURIComponent(targetConnectorName)}/config`,
+              url: apiUrl(`/connectors/${encodeURIComponent(targetConnectorName)}/config`),
               method: "PUT",
               body: JSON.stringify({ config: payload.config }),
             }
           : {
-              url: "http://localhost:8000/connectors",
+              url: apiUrl("/connectors"),
               method: "POST",
               body: JSON.stringify(payload),
             };

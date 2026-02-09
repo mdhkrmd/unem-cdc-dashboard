@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/tabs";
 import { ConfigurationForm } from "./ConfigurationForm";
 import { type Connector } from "@/lib/mock-data";
+import { apiUrl } from "@/lib/api";
 
 export function ConnectorList() {
   const [connectors, setConnectors] = useState<Connector[]>([]);
@@ -46,7 +47,7 @@ export function ConnectorList() {
 
   const fetchConnectors = async () => {
     try {
-      const response = await fetch("http://localhost:8000/connectors");
+      const response = await fetch(apiUrl("/connectors"));
       if (!response.ok) throw new Error("Failed to fetch connectors");
       const data = await response.json();
       setConnectors(data);
@@ -91,7 +92,7 @@ export function ConnectorList() {
   const handleDelete = async (name: string) => {
     try {
       const response = await fetch(
-        `http://localhost:8000/connectors/${encodeURIComponent(name)}`,
+        apiUrl(`/connectors/${encodeURIComponent(name)}`),
         { method: "DELETE" }
       );
 
@@ -124,7 +125,7 @@ export function ConnectorList() {
 
     try {
       const response = await fetch(
-        `http://localhost:8000/connectors/${encodeURIComponent(connector.name)}/config`
+        apiUrl(`/connectors/${encodeURIComponent(connector.name)}/config`)
       );
 
       if (!response.ok) {

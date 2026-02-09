@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { type TableRow as TRow, mockSourceTableData, mockSinkTableData, type DatabaseConfig } from "@/lib/mock-data";
+import { apiUrl } from "@/lib/api";
 
 interface DataTableSectionProps {
   side: "source" | "sink";
@@ -99,7 +100,7 @@ export function DataTableSection({ side, connectionConfig }: DataTableSectionPro
 
     setIsLoading(true);
     try {
-      const response = await fetch("http://localhost:8000/table-data", {
+      const response = await fetch(apiUrl("/table-data"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
