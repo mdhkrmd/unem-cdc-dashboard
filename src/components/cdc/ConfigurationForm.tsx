@@ -18,6 +18,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { toast } from "sonner";
+import { DatabaseTypeLabel } from "./DatabaseTypeIcon";
 
 interface ConfigurationFormProps {
   side: "source" | "sink";
@@ -699,7 +700,7 @@ export function ConfigurationForm({
               <SelectContent>
                 {dbTypeOptions.map((option) => (
                   <SelectItem key={option.value} value={option.value}>
-                    {option.label}
+                    <DatabaseTypeLabel type={option.label} />
                   </SelectItem>
                 ))}
               </SelectContent>

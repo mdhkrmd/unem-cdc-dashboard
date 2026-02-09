@@ -35,6 +35,7 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs";
 import { ConfigurationForm } from "./ConfigurationForm";
+import { DatabaseTypeLabel } from "./DatabaseTypeIcon";
 import { type Connector } from "@/lib/mock-data";
 import { apiUrl } from "@/lib/api";
 
@@ -235,7 +236,7 @@ export function ConnectorList() {
                   </Badge>
                 </TableCell>
                 <TableCell className="text-sm text-muted-foreground">
-                  {connector.dbType}
+                  <DatabaseTypeLabel type={connector.dbType} />
                 </TableCell>
                 <TableCell>
                   <Badge variant={statusVariant(connector.status)} className="gap-1 capitalize">

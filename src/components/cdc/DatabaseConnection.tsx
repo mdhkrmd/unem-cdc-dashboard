@@ -13,6 +13,7 @@ import {
 import { toast } from "sonner";
 import { type DatabaseConfig } from "@/lib/mock-data";
 import { apiUrl } from "@/lib/api";
+import { DatabaseTypeLabel } from "./DatabaseTypeIcon";
 
 interface DatabaseConnectionProps {
   side: "source" | "sink";
@@ -24,6 +25,8 @@ const defaultPorts: Record<string, string> = {
   MySQL: "3306",
   "SQL Server": "1433",
 };
+
+const dbTypeOptions = ["PostgreSQL", "MySQL", "SQL Server"] as const;
 
 export function DatabaseConnection({ side, onConnect }: DatabaseConnectionProps) {
   const [config, setConfig] = useState<DatabaseConfig>({
@@ -114,9 +117,11 @@ export function DatabaseConnection({ side, onConnect }: DatabaseConnectionProps)
               <SelectValue placeholder="Pilih tipe database" />
             </SelectTrigger>
             <SelectContent className="bg-popover">
-              <SelectItem value="PostgreSQL">PostgreSQL</SelectItem>
-              <SelectItem value="MySQL">MySQL</SelectItem>
-              <SelectItem value="SQL Server">SQL Server</SelectItem>
+              {dbTypeOptions.map((dbType) => (
+                <SelectItem key={dbType} value={dbType}>
+                  <DatabaseTypeLabel type={dbType} />
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
