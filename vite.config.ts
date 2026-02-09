@@ -7,7 +7,7 @@ import { componentTagger } from "lovable-tagger";
 export default defineConfig(({ mode }) => ({
   server: {
     host: "::",
-    port: 8080,
+    port: 8085,
     proxy: {
       "/api": {
         target: process.env.VITE_DEV_API_PROXY_TARGET || "http://localhost:8000",
