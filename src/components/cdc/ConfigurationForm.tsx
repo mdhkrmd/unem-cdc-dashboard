@@ -3,6 +3,13 @@ import { ChevronDown, Settings, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { apiUrl } from "@/lib/api";
 import {
@@ -11,7 +18,6 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { toast } from "sonner";
-import { defaultSourceConfig, defaultSinkConfig } from "@/lib/mock-data";
 
 interface ConfigurationFormProps {
   side: "source" | "sink";
@@ -25,270 +31,416 @@ interface FieldDefinition {
   key: string;
   label: string;
   required: boolean;
-  type?: "text" | "password";
+  type?: "text" | "password" | "select";
+  options?: { label: string; value: string }[];
   helperText?: string;
 }
 
-const sourceEssentialFields: FieldDefinition[] = [
-  {
-    key: "name",
-    label: "Nama Connector",
-    required: true,
-    helperText: "Harus unik, tanpa spasi berlebih.",
-  },
-  {
-    key: "connector.class",
-    label: "Jenis Connector",
-    required: true,
-    helperText: "Contoh: PostgresConnector, MySqlConnector, SqlServerConnector.",
-  },
-  {
-    key: "database.hostname",
-    label: "Hostname Database",
-    required: true,
-    helperText: "IP/domain database source.",
-  },
-  {
-    key: "database.port",
-    label: "Port Database",
-    required: true,
-    helperText: "Contoh: 3306, 5432, 1433.",
-  },
-  {
-    key: "database.user",
-    label: "Username Database",
-    required: true,
-    helperText: "User dengan izin CDC/read yang sesuai.",
-  },
-  {
-    key: "database.password",
-    label: "Password Database",
-    required: true,
-    type: "password",
-    helperText: "Password untuk user database source.",
-  },
-  {
-    key: "topic.prefix",
-    label: "Prefix Topik",
-    required: true,
-    helperText: "Prefix topic Kafka untuk event CDC.",
-  },
-  {
-    key: "table.include.list",
-    label: "Table Include List",
-    required: true,
-    helperText: "Format umum: schema.table atau db.schema.table.",
-  },
+type DbType = "postgres" | "mysql" | "mssql";
+
+interface FormSchema {
+  defaults: Record<string, string>;
+  essentialFields: FieldDefinition[];
+  optionalFields: FieldDefinition[];
+}
+
+const dbTypeOptions: { value: DbType; label: string }[] = [
+  { value: "postgres", label: "PostgreSQL" },
+  { value: "mysql", label: "MySQL" },
+  { value: "mssql", label: "SQL Server" },
 ];
 
-const sinkEssentialFields: FieldDefinition[] = [
-  {
-    key: "name",
-    label: "Nama Connector",
-    required: true,
-    helperText: "Harus unik, tanpa spasi berlebih.",
-  },
-  {
-    key: "connector.class",
-    label: "Jenis Connector",
-    required: true,
-    helperText: "Untuk sink JDBC umumnya JdbcSinkConnector.",
-  },
-  {
-    key: "topics",
-    label: "Topik Kafka",
-    required: true,
-    helperText: "Bisa satu atau lebih topic dipisahkan koma.",
-  },
-  {
-    key: "tasks.max",
-    label: "Jumlah Tasks Maksimal",
-    required: true,
-    helperText: "Atur paralelisme task connector.",
-  },
-  {
-    key: "connection.url",
-    label: "Connection URL",
-    required: true,
-    helperText: "Contoh: jdbc:postgresql://host:5432/database.",
-  },
-  {
-    key: "connection.username",
-    label: "Username Database",
-    required: true,
-    helperText: "User target database sink.",
-  },
-  {
-    key: "connection.password",
-    label: "Password Database",
-    required: true,
-    type: "password",
-    helperText: "Password untuk user sink.",
-  },
-  {
-    key: "insert.mode",
-    label: "Mode Insert",
-    required: true,
-    helperText: "Umum: insert, upsert, atau update.",
-  },
-  {
-    key: "delete.enabled",
-    label: "Penghapusan Data",
-    required: true,
-    helperText: "true untuk propagate delete dari source.",
-  },
-  {
-    key: "primary.key.mode",
-    label: "Primary Key Mode",
-    required: true,
-    helperText: "Contoh umum: record_key.",
-  },
-  {
-    key: "primary.key.fields",
-    label: "Primary Key Fields",
-    required: true,
-    helperText: "Kolom PK, pisahkan koma jika lebih dari satu.",
-  },
+const snapshotModeOptions = [
+  { label: "initial", value: "initial" },
+  { label: "initial_only", value: "initial_only" },
+  { label: "never", value: "never" },
 ];
 
-const sourceOptionalFields: FieldDefinition[] = [
-  { key: "tasks.max", label: "Jumlah Tasks Maksimal", required: false },
-  { key: "database.include.list", label: "Database Include List", required: false },
-  { key: "database.dbname", label: "Database Name", required: false },
-  { key: "database.names", label: "Database Names", required: false },
-  { key: "database.server.id", label: "Database Server ID", required: false },
-  { key: "schema.include.list", label: "Schema Include List", required: false },
-  { key: "slot.name", label: "Slot Name", required: false },
-  { key: "plugin.name", label: "Plugin Name", required: false },
-  { key: "publication.name", label: "Publication Name", required: false },
-  {
-    key: "publication.autocreate.mode",
-    label: "Publication Autocreate Mode",
-    required: false,
-  },
-  {
-    key: "schema.history.internal.kafka.bootstrap.servers",
-    label: "Schema History Kafka Bootstrap Servers",
-    required: false,
-  },
-  {
-    key: "schema.history.internal.kafka.topic",
-    label: "Schema History Kafka Topic",
-    required: false,
-  },
-  {
-    key: "database.history.kafka.bootstrap.servers",
-    label: "Database History Kafka Bootstrap Servers",
-    required: false,
-  },
-  {
-    key: "database.history.kafka.topic",
-    label: "Database History Kafka Topic",
-    required: false,
-  },
-  { key: "transforms", label: "Transformasi", required: false },
-  { key: "snapshot.mode", label: "Snapshot Mode", required: false },
-  {
-    key: "snapshot.include.collection.list",
-    label: "Snapshot Include Collection List",
-    required: false,
-  },
-  { key: "snapshot.fetch.size", label: "Snapshot Fetch Size", required: false },
-  {
-    key: "incremental.snapshot.chunk.size",
-    label: "Incremental Snapshot Chunk Size",
-    required: false,
-  },
-  { key: "max.batch.size", label: "Ukuran Batch Maksimum", required: false },
-  { key: "max.queue.size", label: "Ukuran Antrian Maksimum", required: false },
-  { key: "decimal.handling.mode", label: "Decimal Handling", required: false },
-  { key: "database.encrypt", label: "Database Encrypt", required: false },
-  { key: "include.schema.changes", label: "Include Schema Changes", required: false },
-  { key: "tombstones.on.delete", label: "Tombstones On Delete", required: false },
-  { key: "time.precision.mode", label: "Time Precision Mode", required: false },
-  {
-    key: "timestamp.handling.mode",
-    label: "Timestamp Handling Mode",
-    required: false,
-  },
-  { key: "key.converter", label: "Key Converter", required: false },
-  {
-    key: "key.converter.schemas.enable",
-    label: "Key Converter Schemas Enable",
-    required: false,
-  },
-  { key: "value.converter", label: "Value Converter", required: false },
-  {
-    key: "value.converter.schemas.enable",
-    label: "Value Converter Schemas Enable",
-    required: false,
-  },
-  {
-    key: "producer.override.compression.type",
-    label: "Producer Compression Type",
-    required: false,
-  },
+const sharedSourceCoreFields: FieldDefinition[] = [
+  { key: "name", label: "Nama Connector", required: true, helperText: "Harus unik." },
+  { key: "connector.class", label: "Jenis Connector", required: true },
+  { key: "database.hostname", label: "Hostname Database", required: true },
+  { key: "database.port", label: "Port Database", required: true },
+  { key: "database.user", label: "Username Database", required: true },
+  { key: "database.password", label: "Password Database", required: true, type: "password" },
+  { key: "topic.prefix", label: "Prefix Topik", required: true },
+  { key: "table.include.list", label: "Table Include List", required: true },
 ];
 
-const sinkOptionalFields: FieldDefinition[] = [
-  { key: "table.name.format", label: "Table Name Format", required: false },
-  { key: "collection.name.format", label: "Collection Name Format", required: false },
-  { key: "transforms", label: "Transformasi", required: false },
-  { key: "schema.evolution", label: "Schema Evolution", required: false },
-  { key: "batch.size", label: "Ukuran Batch", required: false },
-  { key: "auto.create", label: "Auto Create", required: false },
-  { key: "auto.evolve", label: "Auto Evolve", required: false },
-  { key: "quote.identifiers", label: "Quote Identifiers", required: false },
-  { key: "bootstrap.servers", label: "Kafka Bootstrap Servers", required: false },
-  {
-    key: "errors.deadletterqueue.topic.name",
-    label: "Dead Letter Queue Topic",
-    required: false,
+const sourceSchemas: Record<DbType, FormSchema> = {
+  postgres: {
+    defaults: {
+      name: "postgres-source-connector",
+      "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+      "database.hostname": "76.13.21.134",
+      "database.port": "5433",
+      "database.user": "debezium",
+      "database.password": "dbz",
+      "database.dbname": "test_cdc_source",
+      "topic.prefix": "dbz",
+      "schema.include.list": "public",
+      "table.include.list": "public.orders",
+      "snapshot.mode": "initial",
+      "snapshot.include.collection.list": "public.orders",
+      "snapshot.fetch.size": "20000",
+      transforms: "unwrap",
+      "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
+      "transforms.unwrap.drop.tombstones": "false",
+      "transforms.unwrap.delete.handling.mode": "rewrite",
+      "slot.name": "dbz_slot",
+      "plugin.name": "pgoutput",
+      "publication.name": "dbz_pub",
+      "publication.autocreate.mode": "disabled",
+      "incremental.snapshot.chunk.size": "20000",
+      "max.batch.size": "40000",
+      "max.queue.size": "100000",
+      "decimal.handling.mode": "double",
+      "producer.override.compression.type": "zstd",
+    },
+    essentialFields: [
+      ...sharedSourceCoreFields,
+      { key: "database.dbname", label: "Database Name", required: true },
+      { key: "schema.include.list", label: "Schema Include List", required: true },
+      {
+        key: "snapshot.mode",
+        label: "Snapshot Mode",
+        required: true,
+        type: "select",
+        options: snapshotModeOptions,
+      },
+      {
+        key: "snapshot.include.collection.list",
+        label: "Snapshot Include Collection List",
+        required: true,
+      },
+      { key: "snapshot.fetch.size", label: "Snapshot Fetch Size", required: true },
+    ],
+    optionalFields: [
+      { key: "transforms", label: "Transforms", required: false },
+      { key: "transforms.unwrap.type", label: "Transforms Unwrap Type", required: false },
+      {
+        key: "transforms.unwrap.drop.tombstones",
+        label: "Transforms Drop Tombstones",
+        required: false,
+      },
+      {
+        key: "transforms.unwrap.delete.handling.mode",
+        label: "Transforms Delete Handling",
+        required: false,
+      },
+      { key: "slot.name", label: "Slot Name", required: false },
+      { key: "plugin.name", label: "Plugin Name", required: false },
+      { key: "publication.name", label: "Publication Name", required: false },
+      { key: "publication.autocreate.mode", label: "Publication Autocreate", required: false },
+      {
+        key: "incremental.snapshot.chunk.size",
+        label: "Incremental Snapshot Chunk Size",
+        required: false,
+      },
+      { key: "max.batch.size", label: "Max Batch Size", required: false },
+      { key: "max.queue.size", label: "Max Queue Size", required: false },
+      { key: "decimal.handling.mode", label: "Decimal Handling Mode", required: false },
+      {
+        key: "producer.override.compression.type",
+        label: "Producer Compression Type",
+        required: false,
+      },
+    ],
   },
-  {
-    key: "errors.deadletterqueue.topic.replication.factor",
-    label: "DLQ Replication Factor",
-    required: false,
+  mysql: {
+    defaults: {
+      name: "mysql-source-connector",
+      "connector.class": "io.debezium.connector.mysql.MySqlConnector",
+      "tasks.max": "1",
+      "database.hostname": "76.13.21.134",
+      "database.port": "3306",
+      "database.user": "dbuser",
+      "database.password": "dbpassword",
+      "topic.prefix": "dbz",
+      "database.include.list": "test_cdc_source",
+      "table.include.list": "test_cdc_source.orders",
+      "snapshot.mode": "initial",
+      "schema.history.internal.kafka.bootstrap.servers": "kafka:19092",
+      "schema.history.internal.kafka.topic": "schema-changes.test_cdc_source",
+      transforms: "unwrap",
+      "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
+      "transforms.unwrap.drop.tombstones": "false",
+      "transforms.unwrap.delete.handling.mode": "rewrite",
+      "database.server.id": "184054",
+    },
+    essentialFields: [
+      ...sharedSourceCoreFields,
+      { key: "tasks.max", label: "Jumlah Tasks Maksimal", required: true },
+      { key: "database.include.list", label: "Database Include List", required: true },
+      {
+        key: "snapshot.mode",
+        label: "Snapshot Mode",
+        required: true,
+        type: "select",
+        options: snapshotModeOptions,
+      },
+      {
+        key: "schema.history.internal.kafka.bootstrap.servers",
+        label: "Schema History Kafka Bootstrap Servers",
+        required: true,
+      },
+      {
+        key: "schema.history.internal.kafka.topic",
+        label: "Schema History Kafka Topic",
+        required: true,
+      },
+    ],
+    optionalFields: [
+      { key: "transforms", label: "Transforms", required: false },
+      { key: "transforms.unwrap.type", label: "Transforms Unwrap Type", required: false },
+      {
+        key: "transforms.unwrap.drop.tombstones",
+        label: "Transforms Drop Tombstones",
+        required: false,
+      },
+      {
+        key: "transforms.unwrap.delete.handling.mode",
+        label: "Transforms Delete Handling",
+        required: false,
+      },
+      { key: "database.server.id", label: "Database Server ID", required: false },
+    ],
   },
-  {
-    key: "errors.deadletterqueue.topic.partitions",
-    label: "DLQ Partitions",
-    required: false,
+  mssql: {
+    defaults: {
+      name: "mssql-connector-v1",
+      "connector.class": "io.debezium.connector.sqlserver.SqlServerConnector",
+      "database.encrypt": "false",
+      "database.hostname": "76.13.21.134",
+      "database.names": "TestDatabase",
+      "database.port": "11433",
+      "database.user": "SA",
+      "database.password": "MyStrongPassword123!",
+      "table.include.list": "dbo.SampleTable",
+      "database.history.kafka.bootstrap.servers": "kafka:19092",
+      "database.history.kafka.topic": "schema-changes.inventory",
+      "include.schema.changes": "false",
+      "topic.prefix": "sample",
+      "snapshot.isolation.mode": "read_committed",
+      "snapshot.mode": "initial",
+      "tasks.max": "1",
+      transforms: "unwrap",
+      "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
+      "transforms.unwrap.drop.tombstones": "false",
+      "transforms.unwrap.delete.handling.mode": "rewrite",
+      "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+      "key.converter.schemas.enable": "true",
+      "schema.history.internal.consumer.bootstrap.servers": "kafka:19092",
+      "schema.history.internal.kafka.bootstrap.servers": "kafka:19092",
+      "schema.history.internal.kafka.topic": "sample.debezium-schema-history",
+      "schema.history.internal.producer.bootstrap.servers": "kafka:19092",
+      "time.precision.mode": "connect",
+      "timestamp.handling.mode": "string",
+      "tombstones.on.delete": "false",
+      "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+      "value.converter.schemas.enable": "true",
+    },
+    essentialFields: [
+      ...sharedSourceCoreFields,
+      { key: "database.names", label: "Database Names", required: true },
+      {
+        key: "database.history.kafka.bootstrap.servers",
+        label: "Database History Kafka Bootstrap Servers",
+        required: true,
+      },
+      { key: "database.history.kafka.topic", label: "Database History Kafka Topic", required: true },
+      { key: "include.schema.changes", label: "Include Schema Changes", required: true },
+      { key: "database.encrypt", label: "Database Encrypt", required: true },
+      { key: "snapshot.isolation.mode", label: "Snapshot Isolation Mode", required: true },
+      {
+        key: "snapshot.mode",
+        label: "Snapshot Mode",
+        required: true,
+        type: "select",
+        options: snapshotModeOptions,
+      },
+    ],
+    optionalFields: [
+      { key: "tasks.max", label: "Jumlah Tasks Maksimal", required: false },
+      { key: "transforms", label: "Transforms", required: false },
+      { key: "transforms.unwrap.type", label: "Transforms Unwrap Type", required: false },
+      {
+        key: "transforms.unwrap.drop.tombstones",
+        label: "Transforms Drop Tombstones",
+        required: false,
+      },
+      {
+        key: "transforms.unwrap.delete.handling.mode",
+        label: "Transforms Delete Handling",
+        required: false,
+      },
+      { key: "key.converter", label: "Key Converter", required: false },
+      { key: "key.converter.schemas.enable", label: "Key Converter Schemas Enable", required: false },
+      {
+        key: "schema.history.internal.consumer.bootstrap.servers",
+        label: "Schema History Consumer Bootstrap Servers",
+        required: false,
+      },
+      {
+        key: "schema.history.internal.kafka.bootstrap.servers",
+        label: "Schema History Kafka Bootstrap Servers",
+        required: false,
+      },
+      { key: "schema.history.internal.kafka.topic", label: "Schema History Kafka Topic", required: false },
+      {
+        key: "schema.history.internal.producer.bootstrap.servers",
+        label: "Schema History Producer Bootstrap Servers",
+        required: false,
+      },
+      { key: "time.precision.mode", label: "Time Precision Mode", required: false },
+      { key: "timestamp.handling.mode", label: "Timestamp Handling Mode", required: false },
+      { key: "tombstones.on.delete", label: "Tombstones On Delete", required: false },
+      { key: "value.converter", label: "Value Converter", required: false },
+      { key: "value.converter.schemas.enable", label: "Value Converter Schemas Enable", required: false },
+    ],
   },
-  {
-    key: "errors.deadletterqueue.context.headers.enable",
-    label: "DLQ Context Headers Enable",
-    required: false,
-  },
-  { key: "errors.log.enable", label: "Errors Log Enable", required: false },
-  {
-    key: "errors.log.include.messages",
-    label: "Errors Log Include Messages",
-    required: false,
-  },
-  {
-    key: "consumer.override.group.id",
-    label: "Consumer Group ID",
-    required: false,
-  },
-  {
-    key: "consumer.override.auto.offset.reset",
-    label: "Consumer Auto Offset Reset",
-    required: false,
-  },
-  { key: "key.converter", label: "Key Converter", required: false },
-  {
-    key: "key.converter.schemas.enable",
-    label: "Key Converter Schemas Enable",
-    required: false,
-  },
-  { key: "value.converter", label: "Value Converter", required: false },
-  {
-    key: "value.converter.schemas.enable",
-    label: "Value Converter Schemas Enable",
-    required: false,
-  },
+};
+
+const sharedSinkEssentialFields: FieldDefinition[] = [
+  { key: "name", label: "Nama Connector", required: true },
+  { key: "connector.class", label: "Jenis Connector", required: true },
+  { key: "tasks.max", label: "Jumlah Tasks Maksimal", required: true },
+  { key: "topics", label: "Topik Kafka", required: true },
+  { key: "connection.url", label: "Connection URL", required: true },
+  { key: "connection.username", label: "Username Database", required: true },
+  { key: "connection.password", label: "Password Database", required: true, type: "password" },
+  { key: "insert.mode", label: "Mode Insert", required: true },
+  { key: "delete.enabled", label: "Delete Enabled", required: true },
+  { key: "primary.key.mode", label: "Primary Key Mode", required: true },
+  { key: "primary.key.fields", label: "Primary Key Fields", required: true },
+  { key: "schema.evolution", label: "Schema Evolution", required: true },
+  { key: "table.name.format", label: "Table Name Format", required: true },
 ];
+
+const sinkSchemas: Record<DbType, FormSchema> = {
+  postgres: {
+    defaults: {
+      name: "postgres-sink-connector",
+      "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
+      "tasks.max": "1",
+      topics: "dbz.public.orders",
+      "connection.url": "jdbc:postgresql://76.13.21.134:5433/test_cdc_sink",
+      "connection.username": "postgres",
+      "connection.password": "postgres",
+      "insert.mode": "upsert",
+      "delete.enabled": "true",
+      "primary.key.mode": "record_key",
+      "primary.key.fields": "id",
+      "schema.evolution": "basic",
+      "table.name.format": "orders",
+      "batch.size": "3000",
+    },
+    essentialFields: sharedSinkEssentialFields,
+    optionalFields: [{ key: "batch.size", label: "Batch Size", required: false }],
+  },
+  mysql: {
+    defaults: {
+      name: "mysql-sink-connector",
+      "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
+      "tasks.max": "1",
+      topics: "sample.TestDatabase.dbo.SampleTable",
+      "connection.url": "jdbc:mysql://76.13.21.134:3306/test_cdc_sink_mysql?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC",
+      "connection.driver": "com.mysql.cj.jdbc.Driver",
+      "connection.username": "dbuser",
+      "connection.password": "dbpassword",
+      "hibernate.dialect": "org.hibernate.dialect.MySQLDialect",
+      "insert.mode": "upsert",
+      "delete.enabled": "true",
+      "primary.key.mode": "record_key",
+      "primary.key.fields": "Id",
+      "schema.evolution": "basic",
+      "table.name.format": "sample_table",
+      "batch.size": "3000",
+    },
+    essentialFields: [
+      ...sharedSinkEssentialFields,
+      { key: "connection.driver", label: "Connection Driver", required: true },
+      { key: "hibernate.dialect", label: "Hibernate Dialect", required: true },
+    ],
+    optionalFields: [{ key: "batch.size", label: "Batch Size", required: false }],
+  },
+  mssql: {
+    defaults: {
+      name: "mssql-sink-connector",
+      "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
+      "tasks.max": "1",
+      topics: "dbz.test_cdc_source.orders",
+      "connection.url": "jdbc:sqlserver://76.13.21.134:11433;databaseName=TestDatabase;encrypt=false;trustServerCertificate=true",
+      "connection.username": "SA",
+      "connection.password": "MyStrongPassword123!",
+      "insert.mode": "upsert",
+      "delete.enabled": "true",
+      "primary.key.mode": "record_key",
+      "primary.key.fields": "id",
+      "schema.evolution": "basic",
+      "table.name.format": "dbo.orders",
+      "batch.size": "3000",
+    },
+    essentialFields: sharedSinkEssentialFields,
+    optionalFields: [{ key: "batch.size", label: "Batch Size", required: false }],
+  },
+};
+
+const sourceConditionalRequired: Record<DbType, { trigger: string; fields: string[] }[]> = {
+  postgres: [
+    {
+      trigger: "transforms",
+      fields: [
+        "transforms.unwrap.type",
+        "transforms.unwrap.drop.tombstones",
+        "transforms.unwrap.delete.handling.mode",
+      ],
+    },
+    {
+      trigger: "snapshot.mode",
+      fields: ["snapshot.include.collection.list", "snapshot.fetch.size"],
+    },
+  ],
+  mysql: [
+    {
+      trigger: "transforms",
+      fields: [
+        "transforms.unwrap.type",
+        "transforms.unwrap.drop.tombstones",
+        "transforms.unwrap.delete.handling.mode",
+      ],
+    },
+  ],
+  mssql: [
+    {
+      trigger: "transforms",
+      fields: [
+        "transforms.unwrap.type",
+        "transforms.unwrap.drop.tombstones",
+        "transforms.unwrap.delete.handling.mode",
+      ],
+    },
+  ],
+};
+
+const detectDbType = (side: "source" | "sink", values?: Record<string, string>): DbType => {
+  const connectorClass = (values?.["connector.class"] || "").toLowerCase();
+  const connectionUrl = (values?.["connection.url"] || "").toLowerCase();
+  const driver = (values?.["connection.driver"] || "").toLowerCase();
+  const dialect = (values?.["hibernate.dialect"] || "").toLowerCase();
+
+  if (connectorClass.includes("sqlserver") || connectionUrl.includes("sqlserver")) return "mssql";
+  if (
+    connectorClass.includes("mysql") ||
+    connectionUrl.includes("mysql") ||
+    driver.includes("mysql") ||
+    dialect.includes("mysql")
+  ) {
+    return "mysql";
+  }
+  if (connectorClass.includes("postgres") || connectionUrl.includes("postgresql")) return "postgres";
+  return side === "source" ? "mysql" : "postgres";
+};
 
 export function ConfigurationForm({
   side,
@@ -298,17 +450,60 @@ export function ConfigurationForm({
   initialValues,
 }: ConfigurationFormProps) {
   const isSource = side === "source";
-  const defaults = isSource ? defaultSourceConfig : defaultSinkConfig;
-  const essentialFields = isSource ? sourceEssentialFields : sinkEssentialFields;
-  const optionalFields = isSource ? sourceOptionalFields : sinkOptionalFields;
-  const allFormFields = useMemo(
-    () => [...essentialFields, ...optionalFields],
-    [essentialFields, optionalFields]
+  const schemas = isSource ? sourceSchemas : sinkSchemas;
+
+  const initialDbType = useMemo(
+    () => detectDbType(side, initialValues),
+    [side, initialValues]
   );
-  const allFieldKeys = useMemo(
-    () => new Set(allFormFields.map((field) => field.key)),
-    [allFormFields]
-  );
+  const [selectedDbType, setSelectedDbType] = useState<DbType>(initialDbType);
+
+  const allKnownFieldKeys = useMemo(() => {
+    const keys = new Set<string>(["name"]);
+
+    Object.values(schemas).forEach((schema) => {
+      Object.keys(schema.defaults).forEach((key) => keys.add(key));
+      schema.essentialFields.forEach((field) => keys.add(field.key));
+      schema.optionalFields.forEach((field) => keys.add(field.key));
+    });
+
+    return keys;
+  }, [schemas]);
+
+  const buildConfig = (dbType: DbType, previousConfig?: Record<string, string>) => {
+    const schema = schemas[dbType];
+    const formFields = [...schema.essentialFields, ...schema.optionalFields];
+    const keySet = new Set<string>([
+      "name",
+      ...Object.keys(schema.defaults),
+      ...formFields.map((field) => field.key),
+    ]);
+
+    return Array.from(keySet).reduce<Record<string, string>>((acc, key) => {
+      const previousValue = previousConfig?.[key];
+      const initialValue = initialValues?.[key];
+      const defaultValue = schema.defaults[key] ?? "";
+      acc[key] = previousValue ?? initialValue ?? defaultValue;
+      return acc;
+    }, {});
+  };
+
+  const [config, setConfig] = useState<Record<string, string>>(() => buildConfig(initialDbType));
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isOptionalOpen, setIsOptionalOpen] = useState(false);
+
+  useEffect(() => {
+    setSelectedDbType(initialDbType);
+    setConfig(buildConfig(initialDbType));
+  }, [initialDbType]);
+
+  const defaults = schemas[selectedDbType].defaults;
+  const essentialFields = schemas[selectedDbType].essentialFields;
+  const optionalFields = schemas[selectedDbType].optionalFields;
+  const allFormFields = useMemo(() => [...essentialFields, ...optionalFields], [
+    essentialFields,
+    optionalFields,
+  ]);
 
   const preservedConfig = useMemo(() => {
     if (!initialValues) {
@@ -317,36 +512,28 @@ export function ConfigurationForm({
 
     return Object.fromEntries(
       Object.entries(initialValues)
-        .filter(([key, value]) => !allFieldKeys.has(key) && `${value}`.trim() !== "")
+        .filter(([key, value]) => !allKnownFieldKeys.has(key) && `${value}`.trim() !== "")
         .map(([key, value]) => [key, `${value}`])
     );
-  }, [allFieldKeys, initialValues]);
-
-  const initialConfig = useMemo(
-    () =>
-      allFormFields.reduce<Record<string, string>>((acc, field) => {
-        const defaultValue = defaults[field.key as keyof typeof defaults] ?? "";
-        const initialValue = initialValues?.[field.key] ?? defaultValue;
-        acc[field.key] = initialValue;
-        return acc;
-      }, {}),
-    [allFormFields, defaults, initialValues]
-  );
-
-  const [config, setConfig] = useState<Record<string, string>>(initialConfig);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isOptionalOpen, setIsOptionalOpen] = useState(false);
-
-  useEffect(() => {
-    setConfig(initialConfig);
-  }, [initialConfig]);
+  }, [allKnownFieldKeys, initialValues]);
 
   const handleChange = (key: string, value: string) => {
     setConfig((prev) => ({ ...prev, [key]: value }));
   };
 
+  const handleDbTypeChange = (value: string) => {
+    const nextType = value as DbType;
+    setSelectedDbType(nextType);
+    setConfig((prev) => {
+      const nextConfig = buildConfig(nextType);
+      nextConfig.name = prev.name || nextConfig.name;
+      return nextConfig;
+    });
+  };
+
   const renderField = (field: FieldDefinition) => {
     const value = config[field.key] ?? "";
+    const placeholder = defaults[field.key] || `Enter ${field.key}`;
 
     return (
       <div key={field.key}>
@@ -354,14 +541,29 @@ export function ConfigurationForm({
           {field.label}
           {field.required ? " *" : ""}
         </Label>
-        <Input
-          type={field.type ?? "text"}
-          className="mt-1 bg-background font-mono text-sm"
-          value={value}
-          onChange={(e) => handleChange(field.key, e.target.value)}
-          placeholder={`Enter ${field.key}`}
-          disabled={mode === "edit" && field.key === "name"}
-        />
+        {field.type === "select" ? (
+          <Select value={value} onValueChange={(newValue) => handleChange(field.key, newValue)}>
+            <SelectTrigger className="mt-1 bg-background font-mono text-sm">
+              <SelectValue placeholder={placeholder} />
+            </SelectTrigger>
+            <SelectContent>
+              {field.options?.map((option) => (
+                <SelectItem key={`${field.key}-${option.value}`} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <Input
+            type={field.type ?? "text"}
+            className="mt-1 bg-background font-mono text-sm"
+            value={value}
+            onChange={(e) => handleChange(field.key, e.target.value)}
+            placeholder={placeholder}
+            disabled={mode === "edit" && field.key === "name"}
+          />
+        )}
         {field.helperText ? (
           <p className="mt-1 text-[11px] text-muted-foreground">{field.helperText}</p>
         ) : null}
@@ -377,6 +579,21 @@ export function ConfigurationForm({
     if (missingField) {
       toast.error(`Field wajib belum diisi: ${missingField.label}`);
       return;
+    }
+
+    if (isSource) {
+      const rules = sourceConditionalRequired[selectedDbType];
+
+      for (const rule of rules) {
+        const triggerValue = (config[rule.trigger] || "").trim();
+        if (!triggerValue) continue;
+
+        const missingDep = rule.fields.find((key) => !(config[key] || "").trim());
+        if (missingDep) {
+          toast.error(`Field terkait ${rule.trigger} wajib diisi: ${missingDep}`);
+          return;
+        }
+      }
     }
 
     const connectorNameFromForm = config.name.trim();
@@ -404,15 +621,15 @@ export function ConfigurationForm({
       const requestConfig =
         mode === "edit"
           ? {
-              url: apiUrl(`/connectors/${encodeURIComponent(targetConnectorName)}/config`),
-              method: "PUT",
-              body: JSON.stringify({ config: payload.config }),
-            }
+            url: apiUrl(`/connectors/${encodeURIComponent(targetConnectorName)}/config`),
+            method: "PUT",
+            body: JSON.stringify({ config: payload.config }),
+          }
           : {
-              url: apiUrl("/connectors"),
-              method: "POST",
-              body: JSON.stringify(payload),
-            };
+            url: apiUrl("/connectors"),
+            method: "POST",
+            body: JSON.stringify(payload),
+          };
 
       const response = await fetch(requestConfig.url, {
         method: requestConfig.method,
@@ -473,6 +690,22 @@ export function ConfigurationForm({
 
       <ScrollArea className="h-[420px] pr-3">
         <div className="space-y-3">
+          <div>
+            <Label className="text-xs font-medium text-muted-foreground">Tipe Database</Label>
+            <Select value={selectedDbType} onValueChange={handleDbTypeChange}>
+              <SelectTrigger className="mt-1 bg-background">
+                <SelectValue placeholder="Pilih tipe database" />
+              </SelectTrigger>
+              <SelectContent>
+                {dbTypeOptions.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
           {essentialFields.map(renderField)}
 
           <Collapsible open={isOptionalOpen} onOpenChange={setIsOptionalOpen}>
