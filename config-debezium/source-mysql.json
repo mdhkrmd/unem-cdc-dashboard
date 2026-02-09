@@ -1,0 +1,22 @@
+{
+  "name": "mysql-source-connector",
+  "config": {
+    "connector.class": "io.debezium.connector.mysql.MySqlConnector",
+    "tasks.max": "1",
+    "database.hostname": "76.13.21.134",
+    "database.port": "3306",
+    "database.user": "dbuser",
+    "database.password": "dbpassword",
+    "topic.prefix": "dbz",
+    "database.include.list": "test_cdc_source",
+    "table.include.list": "test_cdc_source.orders",
+    "schema.history.internal.kafka.bootstrap.servers": "kafka:19092",
+    "schema.history.internal.kafka.topic": "schema-changes.test_cdc_source",
+    "transforms": "unwrap",
+    "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
+    "transforms.unwrap.drop.tombstones": "false",
+    "transforms.unwrap.delete.handling.mode": "rewrite",
+    "snapshot.mode": "initial",
+    "database.server.id": "184054"
+  }
+}

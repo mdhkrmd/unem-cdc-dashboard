@@ -40,6 +40,9 @@ import { type Connector } from "@/lib/mock-data";
 export function ConnectorList() {
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [editTarget, setEditTarget] = useState<Connector | null>(null);
+  const [editConfig, setEditConfig] = useState<Record<string, string> | null>(null);
+  const [isEditLoading, setIsEditLoading] = useState(false);
 
   const fetchConnectors = async () => {
     try {
@@ -114,6 +117,46 @@ export function ConnectorList() {
     }
   };
 
+  const handleOpenEdit = async (connector: Connector) => {
+    setEditTarget(connector);
+    setEditConfig(null);
+    setIsEditLoading(true);
+
+    try {
+      const response = await fetch(
+        `http://localhost:8000/connectors/${encodeURIComponent(connector.name)}/config`
+      );
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        const errorMessage =
+          errorData?.detail?.message ||
+          errorData?.detail ||
+          "Gagal mengambil konfigurasi connector";
+        throw new Error(
+          typeof errorMessage === "string"
+            ? errorMessage
+            : JSON.stringify(errorMessage)
+        );
+      }
+
+      const data = await response.json();
+      setEditConfig(data?.config ?? {});
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown error";
+      toast.error(`Gagal membuka form edit: ${message}`);
+      setEditTarget(null);
+    } finally {
+      setIsEditLoading(false);
+    }
+  };
+
+  const handleEditSuccess = async () => {
+    setEditTarget(null);
+    setEditConfig(null);
+    await fetchConnectors();
+  };
+
   return (
     <section>
       <div className="mb-4 flex items-center justify-between">
@@ -146,6 +189,26 @@ export function ConnectorList() {
                 <ConfigurationForm side="sink" onSuccess={fetchConnectors} />
               </TabsContent>
             </Tabs>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog open={!!editTarget} onOpenChange={(open) => !open && setEditTarget(null)}>
+          <DialogContent className="max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Edit Connector</DialogTitle>
+            </DialogHeader>
+
+            {isEditLoading || !editConfig || !editTarget ? (
+              <div className="py-8 text-sm text-muted-foreground">Memuat konfigurasi connector...</div>
+            ) : (
+              <ConfigurationForm
+                mode="edit"
+                side={editTarget.type === "sink" ? "sink" : "source"}
+                connectorName={editTarget.name}
+                initialValues={{ name: editTarget.name, ...editConfig }}
+                onSuccess={handleEditSuccess}
+              />
+            )}
           </DialogContent>
         </Dialog>
       </div>
@@ -185,7 +248,7 @@ export function ConnectorList() {
                       variant="ghost"
                       size="icon"
                       className="h-8 w-8"
-                      onClick={() => toast.info("Fitur edit akan datang")}
+                      onClick={() => handleOpenEdit(connector)}
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </Button>

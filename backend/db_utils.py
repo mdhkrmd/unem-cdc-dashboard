@@ -1,85 +1,162 @@
 import psycopg2
 import mysql.connector
 import pymssql
+import re
 from typing import Dict, Any, List, Optional
 
+
+_IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_@$#]*$")
+
+
+def _sanitize_identifier(identifier: str, db_type: Optional[str]) -> str:
+    cleaned = (identifier or "").strip()
+    if not cleaned:
+        raise ValueError("Identifier cannot be empty")
+
+    parts = [part.strip() for part in cleaned.split(".")]
+    if not all(parts):
+        raise ValueError(f"Invalid identifier: {identifier}")
+
+    for part in parts:
+        if not _IDENTIFIER_PATTERN.match(part):
+            raise ValueError(f"Invalid identifier: {identifier}")
+
+    if db_type == "SQL Server":
+        return ".".join(f"[{part}]" for part in parts)
+    return ".".join(parts)
+
+
+def _normalize_query_for_db(config: Dict[str, Any], query: str) -> str:
+    db_type = str(config.get("type") or "")
+    normalized_query = (query or "").strip()
+
+    if db_type != "SQL Server" or not normalized_query:
+        return query
+
+    limit_match = re.search(
+        r"\s+limit\s+(\d+)\s*;?\s*$", normalized_query, flags=re.IGNORECASE
+    )
+    if not limit_match:
+        return query
+
+    if not re.match(r"^\s*select\b", normalized_query, flags=re.IGNORECASE):
+        return query
+
+    limit_value = limit_match.group(1)
+    query_without_limit = normalized_query[: limit_match.start()].rstrip()
+
+    if re.match(r"^\s*select\s+distinct\b", query_without_limit, flags=re.IGNORECASE):
+        converted = re.sub(
+            r"^\s*select\s+distinct\b",
+            f"SELECT DISTINCT TOP {limit_value}",
+            query_without_limit,
+            count=1,
+            flags=re.IGNORECASE,
+        )
+    else:
+        converted = re.sub(
+            r"^\s*select\b",
+            f"SELECT TOP {limit_value}",
+            query_without_limit,
+            count=1,
+            flags=re.IGNORECASE,
+        )
+
+    return converted
+
+
 def get_connection(config: Dict[str, Any]):
-    db_type = config.get("type")
-    
+    db_type = str(config.get("type") or "")
+    host = str(config.get("host") or "")
+    port = str(config.get("port") or "")
+    database = str(config.get("database") or "")
+    username = str(config.get("username") or "")
+    password = str(config.get("password") or "")
+
     if db_type == "PostgreSQL":
         return psycopg2.connect(
-            host=config.get("host"),
-            port=config.get("port"),
-            dbname=config.get("database"),
-            user=config.get("username"),
-            password=config.get("password")
+            host=host,
+            port=port,
+            dbname=database,
+            user=username,
+            password=password,
         )
     elif db_type == "MySQL":
         return mysql.connector.connect(
-            host=config.get("host"),
-            port=config.get("port"),
-            database=config.get("database"),
-            user=config.get("username"),
-            password=config.get("password")
+            host=host,
+            port=port,
+            database=database,
+            user=username,
+            password=password,
         )
     elif db_type == "SQL Server":
         return pymssql.connect(
-            server=config.get("host"),
-            port=config.get("port"),
-            database=config.get("database"),
-            user=config.get("username"),
-            password=config.get("password")
+            server=host,
+            port=port,
+            database=database,
+            user=username,
+            password=password,
         )
     else:
         raise ValueError(f"Unsupported database type: {db_type}")
+
 
 def execute_query(config: Dict[str, Any], query: str) -> Dict[str, Any]:
     conn = None
     try:
         conn = get_connection(config)
         cursor = conn.cursor()
-        cursor.execute(query)
-        
+        cursor.execute(_normalize_query_for_db(config, query))
+
         if cursor.description:
             columns = [desc[0] for desc in cursor.description]
-            rows = cursor.fetchall()
+            rows = cursor.fetchall() or []
             # Convert rows to list of lists for JSON serialization
             rows_data = [list(row) for row in rows]
             return {"columns": columns, "rows": rows_data}
         else:
             conn.commit()
             return {"columns": [], "rows": [], "message": "Query executed successfully"}
-            
+
     except Exception as e:
         raise e
     finally:
         if conn:
             conn.close()
 
-def fetch_table_data(config: Dict[str, Any], schema: Optional[str], table: str, limit: int = 100) -> List[Dict[str, Any]]:
+
+def fetch_table_data(
+    config: Dict[str, Any], schema: Optional[str], table: str, limit: int = 100
+) -> List[Dict[str, Any]]:
     conn = None
     try:
         conn = get_connection(config)
         cursor = conn.cursor()
-        
-        table_name = f"{schema}.{table}" if schema else table
-        query = f"SELECT * FROM {table_name} LIMIT {limit}"
-        
+
+        db_type = str(config.get("type") or "")
+        safe_limit = max(1, min(int(limit), 1000))
+        safe_table = _sanitize_identifier(table, db_type)
+        safe_schema = _sanitize_identifier(schema, db_type) if schema else None
+        table_name = f"{safe_schema}.{safe_table}" if safe_schema else safe_table
+
+        if db_type == "SQL Server":
+            query = f"SELECT TOP {safe_limit} * FROM {table_name}"
+        else:
+            query = f"SELECT * FROM {table_name} LIMIT {safe_limit}"
+
         cursor.execute(query)
-        
+
         if cursor.description:
             columns = [desc[0] for desc in cursor.description]
-            rows = cursor.fetchall()
-            
+            rows = cursor.fetchall() or []
+
             result = []
             for row in rows:
-                item = {}
-                for i, col in enumerate(columns):
-                    item[col] = row[i]
+                item = dict(zip(columns, row))
                 result.append(item)
             return result
         return []
-            
+
     except Exception as e:
         raise e
     finally:

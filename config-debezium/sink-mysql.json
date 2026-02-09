@@ -1,0 +1,20 @@
+{
+  "name": "mysql-sink-connector",
+  "config": {
+    "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
+    "tasks.max": "1",
+    "topics": "sample.TestDatabase.dbo.SampleTable",
+    "connection.url": "jdbc:mysql://76.13.21.134:3306/test_cdc_sink_mysql?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC",
+    "connection.driver": "com.mysql.cj.jdbc.Driver",
+    "connection.username": "dbuser",
+    "connection.password": "dbpassword",
+    "hibernate.dialect": "org.hibernate.dialect.MySQLDialect",
+    "insert.mode": "upsert",
+    "delete.enabled": "true",
+    "primary.key.mode": "record_key",
+    "primary.key.fields": "Id",
+    "schema.evolution": "basic",
+    "table.name.format": "sample_table",
+    "batch.size": "3000"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "name": "postgres-source-connector",
+  "config": {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "database.hostname": "76.13.21.134",
+    "database.port": "5433",
+    "database.user": "debezium",
+    "database.password": "dbz",
+    "database.dbname": "test_cdc_source",
+    "slot.name": "dbz_slot",
+    "plugin.name": "pgoutput",
+    "publication.name": "dbz_pub",
+    "publication.autocreate.mode": "disabled",
+    "topic.prefix": "dbz",
+    "schema.include.list": "public",
+    "table.include.list": "public.orders",
+    "transforms": "unwrap",
+    "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
+    "transforms.unwrap.drop.tombstones": "false",
+    "transforms.unwrap.delete.handling.mode": "rewrite",
+    "snapshot.mode": "initial",
+    "snapshot.include.collection.list": "public.orders",
+    "snapshot.fetch.size": "20000",
+    "incremental.snapshot.chunk.size": "20000",
+    "max.batch.size": "40000",
+    "max.queue.size": "100000",
+    "decimal.handling.mode": "double",
+    "producer.override.compression.type": "zstd"
+  }
+}

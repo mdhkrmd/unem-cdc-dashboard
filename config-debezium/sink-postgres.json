@@ -1,0 +1,23 @@
+{
+  "name": "postgres-sink-connector",
+  "config": {
+    "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
+    "tasks.max": "1",
+    
+    "topics": "dbz.public.orders",
+    
+    "connection.url": "jdbc:postgresql://76.13.21.134:5433/test_cdc_sink",
+    "connection.username": "postgres",
+    "connection.password": "postgres",
+    
+    "insert.mode": "upsert",
+    "delete.enabled": "true",
+    "primary.key.mode": "record_key",
+    "primary.key.fields": "id",
+    
+    "schema.evolution": "basic",
+    "table.name.format": "orders",
+    
+    "batch.size": "3000"
+  }
+}

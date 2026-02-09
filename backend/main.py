@@ -37,6 +37,10 @@ class ConnectorConfigRequest(BaseModel):
     config: Dict[str, Any]
 
 
+class ConnectorUpdateRequest(BaseModel):
+    config: Dict[str, Any]
+
+
 def _kafka_connect_base_url() -> str:
     return "http://76.13.21.134:8083"
 
@@ -194,6 +198,71 @@ def delete_connector(connector_name: str):
             raise HTTPException(status_code=response.status_code, detail=error_detail)
 
         return {"message": f"Connector '{normalized_name}' deleted successfully"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/connectors/{connector_name}/config")
+def get_connector_config(connector_name: str):
+    try:
+        import requests
+
+        normalized_name = connector_name.strip()
+        if not normalized_name:
+            raise HTTPException(status_code=400, detail="Connector name is required")
+
+        encoded_name = quote(normalized_name, safe="")
+        base_url = _kafka_connect_base_url()
+        response = requests.get(f"{base_url}/connectors/{encoded_name}/config")
+
+        if response.status_code != 200:
+            try:
+                error_detail = response.json()
+            except Exception:
+                error_detail = response.text or "Failed to fetch connector config"
+            raise HTTPException(status_code=response.status_code, detail=error_detail)
+
+        return {
+            "name": normalized_name,
+            "config": response.json(),
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.put("/connectors/{connector_name}/config")
+def update_connector_config(connector_name: str, request: ConnectorUpdateRequest):
+    try:
+        import requests
+
+        normalized_name = connector_name.strip()
+        if not normalized_name:
+            raise HTTPException(status_code=400, detail="Connector name is required")
+
+        if not isinstance(request.config, dict) or not request.config:
+            raise HTTPException(status_code=400, detail="Connector config is required")
+
+        encoded_name = quote(normalized_name, safe="")
+        base_url = _kafka_connect_base_url()
+        response = requests.put(
+            f"{base_url}/connectors/{encoded_name}/config", json=request.config
+        )
+
+        if response.status_code not in (200, 201):
+            try:
+                error_detail = response.json()
+            except Exception:
+                error_detail = response.text or "Failed to update connector config"
+            raise HTTPException(status_code=response.status_code, detail=error_detail)
+
+        return {
+            "message": f"Connector '{normalized_name}' updated successfully",
+            "data": response.json(),
+        }
     except HTTPException:
         raise
     except Exception as e:
