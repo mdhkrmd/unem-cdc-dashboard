@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Plus, Pencil, Trash2, Play, Pause, AlertCircle } from "lucide-react";
+import { Plus, Pencil, Trash2, Play, Pause, AlertCircle, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -45,6 +45,11 @@ export function ConnectorList() {
   const [editTarget, setEditTarget] = useState<Connector | null>(null);
   const [editConfig, setEditConfig] = useState<Record<string, string> | null>(null);
   const [isEditLoading, setIsEditLoading] = useState(false);
+  const [statusTarget, setStatusTarget] = useState<string | null>(null);
+  const [statusLog, setStatusLog] = useState<string>("");
+  const [isStatusLoading, setIsStatusLoading] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [statusFetchedAt, setStatusFetchedAt] = useState<string | null>(null);
 
   const fetchConnectors = async () => {
     try {
@@ -159,6 +164,90 @@ export function ConnectorList() {
     await fetchConnectors();
   };
 
+  const handleOpenStatus = async (connectorName: string) => {
+    setStatusTarget(connectorName);
+    setStatusLog("");
+    setStatusError(null);
+    setStatusFetchedAt(null);
+    setIsStatusLoading(true);
+
+    try {
+      const response = await fetch(
+        apiUrl(`/connectors/${encodeURIComponent(connectorName)}/status`)
+      );
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        const errorMessage =
+          errorData?.detail?.message ||
+          errorData?.detail ||
+          "Gagal mengambil status connector";
+        throw new Error(
+          typeof errorMessage === "string"
+            ? errorMessage
+            : JSON.stringify(errorMessage)
+        );
+      }
+
+      const data = await response.json();
+      setStatusLog(JSON.stringify(data, null, 2));
+      setStatusFetchedAt(new Date().toLocaleString());
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown error";
+      setStatusError(message);
+      toast.error(`Gagal mengambil log status: ${message}`);
+    } finally {
+      setIsStatusLoading(false);
+    }
+  };
+
+  const highlightStatusLine = (line: string, lineIndex: number) => {
+    const parts = line.split(/\b(RUNNING|FAILED|PAUSED)\b/g);
+
+    return (
+      <div key={`line-${lineIndex}`}>
+        {parts.map((part, partIndex) => {
+          if (part === "RUNNING") {
+            return (
+              <span key={`part-${lineIndex}-${partIndex}`} className="font-semibold text-emerald-600">
+                {part}
+              </span>
+            );
+          }
+
+          if (part === "FAILED") {
+            return (
+              <span key={`part-${lineIndex}-${partIndex}`} className="font-semibold text-red-600">
+                {part}
+              </span>
+            );
+          }
+
+          if (part === "PAUSED") {
+            return (
+              <span key={`part-${lineIndex}-${partIndex}`} className="font-semibold text-amber-600">
+                {part}
+              </span>
+            );
+          }
+
+          return <span key={`part-${lineIndex}-${partIndex}`}>{part}</span>;
+        })}
+      </div>
+    );
+  };
+
+  const handleCopyStatusLog = async () => {
+    if (!statusLog) return;
+
+    try {
+      await navigator.clipboard.writeText(statusLog);
+      toast.success("JSON status berhasil disalin");
+    } catch {
+      toast.error("Gagal menyalin JSON status");
+    }
+  };
+
   return (
     <section>
       <div className="mb-4 flex items-center justify-between">
@@ -213,6 +302,56 @@ export function ConnectorList() {
             )}
           </DialogContent>
         </Dialog>
+
+        <Dialog
+          open={!!statusTarget}
+          onOpenChange={(open) => {
+            if (!open) {
+              setStatusTarget(null);
+              setStatusLog("");
+              setStatusError(null);
+              setStatusFetchedAt(null);
+            }
+          }}
+        >
+          <DialogContent className="max-w-3xl">
+            <DialogHeader className="space-y-2">
+              <DialogTitle>
+                Connector Status Log
+                {statusTarget ? `: ${statusTarget}` : ""}
+              </DialogTitle>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-muted-foreground">
+                  {statusFetchedAt ? `Last fetched: ${statusFetchedAt}` : "Last fetched: -"}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8"
+                  onClick={handleCopyStatusLog}
+                  disabled={!statusLog || isStatusLoading || !!statusError}
+                >
+                  <Copy className="mr-2 h-3.5 w-3.5" />
+                  Copy JSON
+                </Button>
+              </div>
+            </DialogHeader>
+
+            {isStatusLoading ? (
+              <div className="py-8 text-sm text-muted-foreground">Memuat log status connector...</div>
+            ) : statusError ? (
+              <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                {statusError}
+              </div>
+            ) : (
+              <pre className="max-h-[60vh] overflow-auto rounded-md border bg-muted/30 p-3 text-xs leading-5">
+                {statusLog.split("\n").map((line, lineIndex) => highlightStatusLine(line, lineIndex))}
+              </pre>
+            )}
+          </DialogContent>
+        </Dialog>
       </div>
 
       <div className="rounded-lg border border-border bg-card overflow-hidden">
@@ -239,7 +378,19 @@ export function ConnectorList() {
                   <DatabaseTypeLabel type={connector.dbType} />
                 </TableCell>
                 <TableCell>
-                  <Badge variant={statusVariant(connector.status)} className="gap-1 capitalize">
+                  <Badge
+                    variant={statusVariant(connector.status)}
+                    className="gap-1 capitalize"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => handleOpenStatus(connector.name)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        handleOpenStatus(connector.name);
+                      }
+                    }}
+                  >
                     {statusIcon(connector.status)}
                     {connector.status}
                   </Badge>

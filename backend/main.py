@@ -235,6 +235,33 @@ def get_connector_config(connector_name: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.get("/connectors/{connector_name}/status")
+def get_connector_status(connector_name: str):
+    try:
+        import requests
+
+        normalized_name = connector_name.strip()
+        if not normalized_name:
+            raise HTTPException(status_code=400, detail="Connector name is required")
+
+        encoded_name = quote(normalized_name, safe="")
+        base_url = _kafka_connect_base_url()
+        response = requests.get(f"{base_url}/connectors/{encoded_name}/status")
+
+        if response.status_code != 200:
+            try:
+                error_detail = response.json()
+            except Exception:
+                error_detail = response.text or "Failed to fetch connector status"
+            raise HTTPException(status_code=response.status_code, detail=error_detail)
+
+        return response.json()
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.put("/connectors/{connector_name}/config")
 def update_connector_config(connector_name: str, request: ConnectorUpdateRequest):
     try:
