@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Plus, Pencil, Trash2, Play, Pause, AlertCircle, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -50,6 +50,9 @@ export function ConnectorList() {
   const [isStatusLoading, setIsStatusLoading] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [statusFetchedAt, setStatusFetchedAt] = useState<string | null>(null);
+  const [manualCopyMode, setManualCopyMode] = useState(false);
+  const [isSecureContext, setIsSecureContext] = useState(true);
+  const manualCopyRef = useRef<HTMLTextAreaElement | null>(null);
 
   const fetchConnectors = async () => {
     try {
@@ -67,6 +70,10 @@ export function ConnectorList() {
     fetchConnectors();
     const interval = setInterval(fetchConnectors, 5000); // Poll every 5 seconds
     return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    setIsSecureContext(window.isSecureContext);
   }, []);
 
   const statusIcon = (status: string) => {
@@ -169,6 +176,7 @@ export function ConnectorList() {
     setStatusLog("");
     setStatusError(null);
     setStatusFetchedAt(null);
+    setManualCopyMode(false);
     setIsStatusLoading(true);
 
     try {
@@ -241,30 +249,24 @@ export function ConnectorList() {
     if (!statusLog) return;
 
     try {
-      if (navigator.clipboard && window.isSecureContext) {
+      if (navigator.clipboard && isSecureContext) {
         await navigator.clipboard.writeText(statusLog);
+        toast.success("JSON status berhasil disalin");
       } else {
-        const textArea = document.createElement("textarea");
-        textArea.value = statusLog;
-        textArea.setAttribute("readonly", "");
-        textArea.style.position = "fixed";
-        textArea.style.left = "-9999px";
-        document.body.appendChild(textArea);
-        textArea.select();
-
-        const isCopied = document.execCommand("copy");
-        document.body.removeChild(textArea);
-
-        if (!isCopied) {
-          throw new Error("Copy command failed");
-        }
+        setManualCopyMode(true);
+        toast.info("Clipboard dibatasi (non-HTTPS). Tekan Ctrl+C pada teks yang terseleksi.");
       }
-
-      toast.success("JSON status berhasil disalin");
     } catch {
       toast.error("Gagal menyalin JSON status");
     }
   };
+
+  useEffect(() => {
+    if (manualCopyMode && manualCopyRef.current) {
+      manualCopyRef.current.focus();
+      manualCopyRef.current.select();
+    }
+  }, [manualCopyMode, statusLog]);
 
   return (
     <section>
@@ -329,6 +331,7 @@ export function ConnectorList() {
               setStatusLog("");
               setStatusError(null);
               setStatusFetchedAt(null);
+              setManualCopyMode(false);
             }
           }}
         >
@@ -368,6 +371,20 @@ export function ConnectorList() {
                 {statusLog.split("\n").map((line, lineIndex) => highlightStatusLine(line, lineIndex))}
               </pre>
             )}
+
+            {!isStatusLoading && !statusError && manualCopyMode ? (
+              <div className="space-y-2">
+                <p className="text-xs text-muted-foreground">
+                  Mode manual aktif (non-HTTPS). Teks sudah terseleksi, tekan Ctrl+C lalu paste.
+                </p>
+                <textarea
+                  ref={manualCopyRef}
+                  readOnly
+                  value={statusLog}
+                  className="h-28 w-full rounded-md border bg-background p-2 font-mono text-xs"
+                />
+              </div>
+            ) : null}
           </DialogContent>
         </Dialog>
       </div>
