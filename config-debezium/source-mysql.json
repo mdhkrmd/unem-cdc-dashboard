@@ -11,12 +11,12 @@
     "database.include.list": "test_cdc_source",
     "table.include.list": "test_cdc_source.orders",
     "snapshot.mode": "initial",
-    "schema.history.internal.kafka.bootstrap.servers": "kafka:19092",
-    "schema.history.internal.kafka.topic": "schema-changes.test_cdc_source",
     "transforms": "unwrap",
     "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
     "transforms.unwrap.drop.tombstones": "false",
     "transforms.unwrap.delete.handling.mode": "rewrite",
+    "schema.history.internal.kafka.bootstrap.servers": "kafka:19092",
+    "schema.history.internal.kafka.topic": "schema-changes.test_cdc_source",
     "database.server.id": "184054"
   }
 }

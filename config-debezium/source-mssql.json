@@ -1,5 +1,5 @@
 {
-  "name": "mssql-connector-v1",
+  "name": "mssql-source-connector",
   "config": {
     "connector.class": "io.debezium.connector.sqlserver.SqlServerConnector",
     "database.encrypt": "false",
@@ -8,7 +8,7 @@
     "database.port": "11433",
     "database.user": "SA",
     "database.password": "MyStrongPassword123!",
-    "table.include.list": "dbo.SampleTable",
+    "table.include.list": "dbo.orders",
     "database.history.kafka.bootstrap.servers": "kafka:19092",
     "database.history.kafka.topic": "schema-changes.inventory",
     "include.schema.changes": "false",

@@ -3,8 +3,8 @@
   "config": {
     "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
     "tasks.max": "1",
-    "topics": "dbz.test_cdc_source.orders",
-    "connection.url": "jdbc:sqlserver://76.13.21.134:11433;databaseName=TestDatabase;encrypt=false;trustServerCertificate=true",
+    "topics": "dbz.public.orders",
+    "connection.url": "jdbc:sqlserver://76.13.21.134:11433;databaseName=sink_mssql;encrypt=false;trustServerCertificate=true",
     "connection.username": "SA",
     "connection.password": "MyStrongPassword123!",
     "insert.mode": "upsert",

@@ -3,7 +3,7 @@
   "config": {
     "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
     "tasks.max": "1",
-    "topics": "dbz.public.orders",
+    "topics": "sample.TestDatabase.dbo.orders",
     "connection.url": "jdbc:postgresql://76.13.21.134:5433/test_cdc_sink",
     "connection.username": "postgres",
     "connection.password": "postgres",

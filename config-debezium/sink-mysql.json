@@ -3,7 +3,7 @@
   "config": {
     "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
     "tasks.max": "1",
-    "topics": "sample.TestDatabase.dbo.SampleTable",
+    "topics": "sample.TestDatabase.dbo.orders",
     "connection.url": "jdbc:mysql://76.13.21.134:3306/test_cdc_sink_mysql?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC",
     "connection.driver": "com.mysql.cj.jdbc.Driver",
     "connection.username": "dbuser",
@@ -12,9 +12,9 @@
     "insert.mode": "upsert",
     "delete.enabled": "true",
     "primary.key.mode": "record_key",
-    "primary.key.fields": "Id",
+    "primary.key.fields": "id",
     "schema.evolution": "basic",
-    "table.name.format": "sample_table",
+    "table.name.format": "orders",
     "batch.size": "3000"
   }
 }
