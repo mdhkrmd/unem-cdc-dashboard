@@ -241,7 +241,25 @@ export function ConnectorList() {
     if (!statusLog) return;
 
     try {
-      await navigator.clipboard.writeText(statusLog);
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(statusLog);
+      } else {
+        const textArea = document.createElement("textarea");
+        textArea.value = statusLog;
+        textArea.setAttribute("readonly", "");
+        textArea.style.position = "fixed";
+        textArea.style.left = "-9999px";
+        document.body.appendChild(textArea);
+        textArea.select();
+
+        const isCopied = document.execCommand("copy");
+        document.body.removeChild(textArea);
+
+        if (!isCopied) {
+          throw new Error("Copy command failed");
+        }
+      }
+
       toast.success("JSON status berhasil disalin");
     } catch {
       toast.error("Gagal menyalin JSON status");
