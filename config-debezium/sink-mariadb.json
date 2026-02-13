@@ -1,0 +1,20 @@
+{
+  "name": "mariadb-sink-connector",
+  "config": {
+    "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
+    "tasks.max": "1",
+    "topics": "sample.TestDatabase.dbo.orders",
+    "connection.url": "jdbc:mariadb://76.13.21.134:3307/mariadb_cdc",
+    "connection.driver": "org.mariadb.jdbc.Driver",
+    "connection.username": "cdc_user",
+    "connection.password": "cdc_password",
+    "hibernate.dialect": "org.hibernate.dialect.MariaDBDialect",
+    "insert.mode": "upsert",
+    "delete.enabled": "true",
+    "primary.key.mode": "record_key",
+    "primary.key.fields": "id",
+    "schema.evolution": "basic",
+    "table.name.format": "orders",
+    "batch.size": "3000"
+  }
+}

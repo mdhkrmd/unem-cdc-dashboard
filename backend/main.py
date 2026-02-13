@@ -297,6 +297,56 @@ def update_connector_config(connector_name: str, request: ConnectorUpdateRequest
         raise HTTPException(status_code=500, detail=str(e))
 
 
+def _control_connector(connector_name: str, action: str):
+    try:
+        import requests
+
+        normalized_name = connector_name.strip()
+        if not normalized_name:
+            raise HTTPException(status_code=400, detail="Connector name is required")
+
+        encoded_name = quote(normalized_name, safe="")
+        base_url = _kafka_connect_base_url()
+        response = requests.put(f"{base_url}/connectors/{encoded_name}/{action}")
+
+        if response.status_code not in (200, 202, 204):
+            try:
+                error_detail = response.json()
+            except Exception:
+                error_detail = response.text or f"Failed to {action} connector"
+            raise HTTPException(status_code=response.status_code, detail=error_detail)
+
+        response_payload = None
+        if response.text:
+            try:
+                response_payload = response.json()
+            except Exception:
+                response_payload = response.text
+
+        result = {
+            "message": f"Connector '{normalized_name}' {action} request accepted",
+        }
+
+        if response_payload is not None:
+            result["data"] = response_payload
+
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.put("/connectors/{connector_name}/pause")
+def pause_connector(connector_name: str):
+    return _control_connector(connector_name, "pause")
+
+
+@app.put("/connectors/{connector_name}/resume")
+def resume_connector(connector_name: str):
+    return _control_connector(connector_name, "resume")
+
+
 if __name__ == "__main__":
     import uvicorn
 

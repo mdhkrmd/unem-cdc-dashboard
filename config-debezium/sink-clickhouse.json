@@ -1,0 +1,30 @@
+{
+    "name": "clickhouse-sink-connector",
+    "config": {
+        "connector.class": "com.clickhouse.kafka.connect.ClickHouseSinkConnector",
+        "tasks.max": "1",
+        "topics": "sample.TestDatabase.dbo.orders",
+        "topic2TableMap": "sample.TestDatabase.dbo.orders=orders",
+        "clickhouse.table.name.format": "orders",
+        "hostname": "76.13.21.134",
+        "port": "8123",
+        "ssl": "false",
+        "database": "clickhouse_cdc",
+        "username": "cdc_user",
+        "password": "strong_password",
+        "exactlyOnce": "false",
+        "errors.retry.timeout": "60",
+        "consumer.override.max.poll.records": "16384",
+        "ignorePartitionsWhenBatching": "true",
+        "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+        "key.converter.schemas.enable": "true",
+        "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+        "value.converter.schemas.enable": "true",
+        "transforms": "unwrap",
+        "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
+        "transforms.unwrap.drop.tombstones": "true",
+        "transforms.unwrap.delete.handling.mode": "rewrite",
+        "transforms.unwrap.add.fields": "op,table,source.ts_ms",
+        "clickhouseSettings": "async_insert=1,wait_for_async_insert=1"
+    }
+}

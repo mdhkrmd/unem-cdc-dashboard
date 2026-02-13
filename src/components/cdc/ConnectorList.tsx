@@ -34,6 +34,12 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { ConfigurationForm } from "./ConfigurationForm";
 import { DatabaseTypeLabel } from "./DatabaseTypeIcon";
 import { type Connector } from "@/lib/mock-data";
@@ -42,6 +48,10 @@ import { apiUrl } from "@/lib/api";
 export function ConnectorList() {
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [controlTarget, setControlTarget] = useState<{
+    connector: Connector;
+    action: "pause" | "resume";
+  } | null>(null);
   const [editTarget, setEditTarget] = useState<Connector | null>(null);
   const [editConfig, setEditConfig] = useState<Record<string, string> | null>(null);
   const [isEditLoading, setIsEditLoading] = useState(false);
@@ -52,7 +62,9 @@ export function ConnectorList() {
   const [statusFetchedAt, setStatusFetchedAt] = useState<string | null>(null);
   const [manualCopyMode, setManualCopyMode] = useState(false);
   const [isSecureContext, setIsSecureContext] = useState(true);
+  const [actionLoadingKey, setActionLoadingKey] = useState<string | null>(null);
   const manualCopyRef = useRef<HTMLTextAreaElement | null>(null);
+  const rapidRefreshRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const fetchConnectors = async () => {
     try {
@@ -74,6 +86,14 @@ export function ConnectorList() {
 
   useEffect(() => {
     setIsSecureContext(window.isSecureContext);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (rapidRefreshRef.current) {
+        clearInterval(rapidRefreshRef.current);
+      }
+    };
   }, []);
 
   const statusIcon = (status: string) => {
@@ -169,6 +189,94 @@ export function ConnectorList() {
     setEditTarget(null);
     setEditConfig(null);
     await fetchConnectors();
+  };
+
+  const triggerRapidRefresh = () => {
+    if (rapidRefreshRef.current) {
+      clearInterval(rapidRefreshRef.current);
+      rapidRefreshRef.current = null;
+    }
+
+    let refreshCount = 0;
+    rapidRefreshRef.current = setInterval(() => {
+      refreshCount += 1;
+      fetchConnectors();
+
+      if (refreshCount >= 5 && rapidRefreshRef.current) {
+        clearInterval(rapidRefreshRef.current);
+        rapidRefreshRef.current = null;
+      }
+    }, 1000);
+  };
+
+  const handleConnectorControl = async (
+    connector: Connector,
+    action: "pause" | "resume"
+  ) => {
+    if (action === "resume" && connector.status === "running") {
+      toast.info(`Connector "${connector.name}" sedang berjalan`);
+      return;
+    }
+
+    if (action === "pause" && connector.status === "paused") {
+      toast.info(`Connector "${connector.name}" sedang di-pause`);
+      return;
+    }
+
+    const loadingKey = `${connector.name}:${action}`;
+    setActionLoadingKey(loadingKey);
+
+    try {
+      const response = await fetch(
+        apiUrl(`/connectors/${encodeURIComponent(connector.name)}/${action}`),
+        { method: "PUT" }
+      );
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        const errorMessage =
+          errorData?.detail?.message ||
+          errorData?.detail ||
+          `Gagal ${action === "pause" ? "pause" : "resume"} connector`;
+        throw new Error(
+          typeof errorMessage === "string"
+            ? errorMessage
+            : JSON.stringify(errorMessage)
+        );
+      }
+
+      toast.success(
+        action === "pause"
+          ? `Connector "${connector.name}" berhasil di-pause. CDC berhenti sementara.`
+          : `Connector "${connector.name}" berhasil di-resume. CDC berjalan kembali.`
+      );
+      await fetchConnectors();
+      triggerRapidRefresh();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown error";
+      toast.error(
+        `Gagal ${action === "pause" ? "pause" : "resume"} connector: ${message}`
+      );
+    } finally {
+      setActionLoadingKey((prev) => (prev === loadingKey ? null : prev));
+    }
+  };
+
+  const handleOpenControlConfirm = (
+    connector: Connector,
+    action: "pause" | "resume"
+  ) => {
+    if (action === "resume" && connector.status === "running") {
+      toast.info(`Connector "${connector.name}" sedang berjalan`);
+      return;
+    }
+
+    if (action === "pause" && connector.status === "paused") {
+      toast.info(`Connector "${connector.name}" sedang di-pause`);
+      return;
+    }
+
+    setControlTarget({ connector, action });
   };
 
   const handleOpenStatus = async (connectorName: string) => {
@@ -269,7 +377,8 @@ export function ConnectorList() {
   }, [manualCopyMode, statusLog]);
 
   return (
-    <section>
+    <TooltipProvider delayDuration={150}>
+      <section>
       <div className="mb-4 flex items-center justify-between">
         <div>
           <h2 className="text-xl font-semibold text-foreground">List All Connectors</h2>
@@ -432,22 +541,84 @@ export function ConnectorList() {
                 </TableCell>
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      onClick={() => handleOpenEdit(connector)}
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-destructive hover:text-destructive"
-                      onClick={() => setDeleteTarget(connector.name)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="inline-flex">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            aria-label="Pause connector"
+                            disabled={
+                              actionLoadingKey === `${connector.name}:pause` ||
+                              connector.status === "paused"
+                            }
+                            onClick={() => handleOpenControlConfirm(connector, "pause")}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="inline-flex w-3 items-center justify-center text-[11px] font-semibold leading-none"
+                            >
+                              ▐▐
+                            </span>
+                          </Button>
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>Jeda</TooltipContent>
+                    </Tooltip>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="inline-flex">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            aria-label="Resume connector"
+                            disabled={
+                              actionLoadingKey === `${connector.name}:resume` ||
+                              connector.status === "running"
+                            }
+                            onClick={() => handleOpenControlConfirm(connector, "resume")}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="inline-flex w-3 items-center justify-center text-[11px] font-semibold leading-none"
+                            >
+                              ▶
+                            </span>
+                          </Button>
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>Lanjutkan</TooltipContent>
+                    </Tooltip>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8"
+                          aria-label="Edit connector"
+                          onClick={() => handleOpenEdit(connector)}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>Ubah</TooltipContent>
+                    </Tooltip>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-destructive hover:text-destructive"
+                          aria-label="Delete connector"
+                          onClick={() => setDeleteTarget(connector.name)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>Hapus</TooltipContent>
+                    </Tooltip>
                   </div>
                 </TableCell>
               </TableRow>
@@ -476,6 +647,40 @@ export function ConnectorList() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </section>
+      <AlertDialog open={!!controlTarget} onOpenChange={() => setControlTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {controlTarget?.action === "pause" ? "Jeda Connector?" : "Lanjutkan Connector?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Connector <span className="font-mono font-semibold">{controlTarget?.connector.name}</span>{" "}
+              {controlTarget?.action === "pause"
+                ? "akan dijeda dan CDC berhenti sementara sampai dilanjutkan kembali."
+                : "akan dilanjutkan dan CDC berjalan kembali."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              className={
+                controlTarget?.action === "pause"
+                  ? "bg-amber-600 text-white hover:bg-amber-700"
+                  : "bg-emerald-600 text-white hover:bg-emerald-700"
+              }
+              onClick={() => {
+                if (!controlTarget) return;
+                const { connector, action } = controlTarget;
+                setControlTarget(null);
+                handleConnectorControl(connector, action);
+              }}
+            >
+              {controlTarget?.action === "pause" ? "Jeda" : "Lanjutkan"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      </section>
+    </TooltipProvider>
   );
 }

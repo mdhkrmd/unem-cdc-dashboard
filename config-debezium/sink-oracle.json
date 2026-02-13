@@ -1,0 +1,20 @@
+{
+    "name": "oracle-sink-connector",
+    "config": {
+        "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
+        "tasks.max": "1",
+        "topics": "sample.TestDatabase.dbo.orders",
+        "connection.url": "jdbc:oracle:thin:@//76.13.21.134:1521/XEPDB1",
+        "connection.driver": "oracle.jdbc.OracleDriver",
+        "connection.username": "ORACLECDC",
+        "connection.password": "YourPassword123",
+        "hibernate.dialect": "org.hibernate.dialect.OracleDialect",
+        "insert.mode": "upsert",
+        "delete.enabled": "true",
+        "primary.key.mode": "record_key",
+        "primary.key.fields": "id",
+        "schema.evolution": "basic",
+        "table.name.format": "ORACLECDC.ORDERS",
+        "batch.size": "3000"
+    }
+}
