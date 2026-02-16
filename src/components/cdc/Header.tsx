@@ -1,13 +1,15 @@
 import { Moon, Sun, Database } from "lucide-react";
 import { useTheme } from "next-themes";
+import { NavLink } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 export function Header() {
   const { theme, setTheme } = useTheme();
 
   return (
     <header className="sticky top-0 z-50 border-b border-border bg-card/80 backdrop-blur-md">
-      <div className="container mx-auto flex h-16 items-center justify-between px-6">
+      <div className="container mx-auto flex min-h-16 flex-wrap items-center justify-between gap-3 px-6 py-3">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary">
             <Database className="h-5 w-5 text-primary-foreground" />
@@ -19,6 +21,38 @@ export function Header() {
             <p className="text-xs text-muted-foreground">Change Data Capture</p>
           </div>
         </div>
+        <nav
+          aria-label="Main navigation"
+          className="order-3 flex w-full items-center gap-1 rounded-lg border border-border bg-background/70 p-1 sm:order-none sm:w-auto"
+        >
+          <NavLink
+            to="/"
+            end
+            className={({ isActive }) =>
+              cn(
+                "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                isActive
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+              )
+            }
+          >
+            Dashboard
+          </NavLink>
+          <NavLink
+            to="/data-lineage"
+            className={({ isActive }) =>
+              cn(
+                "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                isActive
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+              )
+            }
+          >
+            Data Lineage
+          </NavLink>
+        </nav>
         <Button
           variant="outline"
           size="icon"
