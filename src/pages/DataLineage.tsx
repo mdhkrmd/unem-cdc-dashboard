@@ -7,12 +7,6 @@ const DataLineage = () => {
       <Header />
 
       <main className="container mx-auto max-w-7xl px-6 py-8">
-        <section className="mb-6">
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Data Lineage</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Pantau alur data CDC dari source ke sink melalui visualisasi OpenLineage di Marquez.
-          </p>
-        </section>
         <LineageViewer />
       </main>
 

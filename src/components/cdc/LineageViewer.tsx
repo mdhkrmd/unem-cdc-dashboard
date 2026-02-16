@@ -39,7 +39,7 @@ export function LineageViewer() {
         <iframe
           title="Marquez Lineage"
           src={baseUrl}
-          className="h-[900px] w-full bg-background"
+          className="h-[calc(100vh-170px)] min-h-[1100px] w-full bg-background"
           loading="lazy"
           referrerPolicy="strict-origin-when-cross-origin"
         />
