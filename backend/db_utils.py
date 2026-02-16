@@ -1,6 +1,7 @@
 import psycopg2
 import mysql.connector
 import pymssql
+import importlib
 import re
 from typing import Dict, Any, List, Optional
 
@@ -30,7 +31,24 @@ def _normalize_query_for_db(config: Dict[str, Any], query: str) -> str:
     db_type = str(config.get("type") or "")
     normalized_query = (query or "").strip()
 
-    if db_type != "SQL Server" or not normalized_query:
+    if not normalized_query:
+        return query
+
+    if db_type == "Oracle":
+        limit_match = re.search(
+            r"\s+limit\s+(\d+)\s*;?\s*$", normalized_query, flags=re.IGNORECASE
+        )
+        if not limit_match:
+            return query
+
+        if not re.match(r"^\s*select\b", normalized_query, flags=re.IGNORECASE):
+            return query
+
+        limit_value = limit_match.group(1)
+        query_without_limit = normalized_query[: limit_match.start()].rstrip()
+        return f"{query_without_limit} FETCH FIRST {limit_value} ROWS ONLY"
+
+    if db_type != "SQL Server":
         return query
 
     limit_match = re.search(
@@ -89,6 +107,14 @@ def get_connection(config: Dict[str, Any]):
             user=username,
             password=password,
         )
+    elif db_type == "MariaDB":
+        return mysql.connector.connect(
+            host=host,
+            port=port,
+            database=database,
+            user=username,
+            password=password,
+        )
     elif db_type == "SQL Server":
         return pymssql.connect(
             server=host,
@@ -96,6 +122,31 @@ def get_connection(config: Dict[str, Any]):
             database=database,
             user=username,
             password=password,
+        )
+    elif db_type == "Oracle":
+        try:
+            oracledb = importlib.import_module("oracledb")
+        except ModuleNotFoundError:
+            raise ValueError(
+                "Oracle driver belum terpasang. Install package 'oracledb' di backend."
+            )
+
+        dsn = f"{host}:{port}/{database}"
+        return oracledb.connect(user=username, password=password, dsn=dsn)
+    elif db_type == "ClickHouse":
+        try:
+            clickhouse_connect = importlib.import_module("clickhouse_connect")
+        except ModuleNotFoundError:
+            raise ValueError(
+                "ClickHouse driver belum terpasang. Install package 'clickhouse-connect' di backend."
+            )
+
+        return clickhouse_connect.get_client(
+            host=host,
+            port=int(port),
+            username=username,
+            password=password,
+            database=database,
         )
     else:
         raise ValueError(f"Unsupported database type: {db_type}")
@@ -105,6 +156,18 @@ def execute_query(config: Dict[str, Any], query: str) -> Dict[str, Any]:
     conn = None
     try:
         conn = get_connection(config)
+        db_type = str(config.get("type") or "")
+
+        if db_type == "ClickHouse":
+            clickhouse_query = getattr(conn, "query")
+            result = clickhouse_query(_normalize_query_for_db(config, query))
+            columns = list(result.column_names or [])
+            rows_data = [list(row) for row in (result.result_rows or [])]
+
+            if columns:
+                return {"columns": columns, "rows": rows_data}
+            return {"columns": [], "rows": [], "message": "Query executed successfully"}
+
         cursor = conn.cursor()
         cursor.execute(_normalize_query_for_db(config, query))
 
@@ -131,16 +194,27 @@ def fetch_table_data(
     conn = None
     try:
         conn = get_connection(config)
-        cursor = conn.cursor()
-
         db_type = str(config.get("type") or "")
         safe_limit = max(1, min(int(limit), 1000))
         safe_table = _sanitize_identifier(table, db_type)
         safe_schema = _sanitize_identifier(schema, db_type) if schema else None
         table_name = f"{safe_schema}.{safe_table}" if safe_schema else safe_table
 
+        if db_type == "ClickHouse":
+            query = f"SELECT * FROM {table_name} LIMIT {safe_limit}"
+            clickhouse_query = getattr(conn, "query")
+            result = clickhouse_query(query)
+            columns = list(result.column_names or [])
+            rows = result.result_rows or []
+
+            return [dict(zip(columns, row)) for row in rows]
+
+        cursor = conn.cursor()
+
         if db_type == "SQL Server":
             query = f"SELECT TOP {safe_limit} * FROM {table_name}"
+        elif db_type == "Oracle":
+            query = f"SELECT * FROM {table_name} FETCH FIRST {safe_limit} ROWS ONLY"
         else:
             query = f"SELECT * FROM {table_name} LIMIT {safe_limit}"
 

@@ -101,12 +101,16 @@ def get_connectors():
                 lower_name = name.lower()
                 if "postgres" in lower_name:
                     db_type = "PostgreSQL"
+                elif "mariadb" in lower_name:
+                    db_type = "MariaDB"
                 elif "mysql" in lower_name:
                     db_type = "MySQL"
                 elif "mssql" in lower_name or "sqlserver" in lower_name:
                     db_type = "SQL Server"
                 elif "oracle" in lower_name:
                     db_type = "Oracle"
+                elif "clickhouse" in lower_name:
+                    db_type = "ClickHouse"
                 elif "mongo" in lower_name:
                     db_type = "MongoDB"
 

@@ -37,7 +37,8 @@ interface FieldDefinition {
   helperText?: string;
 }
 
-type DbType = "postgres" | "mysql" | "mssql";
+type DbType = "postgres" | "mysql" | "mssql" | "mariadb" | "oracle" | "clickhouse";
+type SourceDbType = Exclude<DbType, "clickhouse">;
 
 interface FormSchema {
   defaults: Record<string, string>;
@@ -45,10 +46,21 @@ interface FormSchema {
   optionalFields: FieldDefinition[];
 }
 
-const dbTypeOptions: { value: DbType; label: string }[] = [
+const sourceDbTypeOptions: { value: SourceDbType; label: string }[] = [
   { value: "postgres", label: "PostgreSQL" },
   { value: "mysql", label: "MySQL" },
+  { value: "mariadb", label: "MariaDB" },
   { value: "mssql", label: "SQL Server" },
+  { value: "oracle", label: "Oracle" },
+];
+
+const sinkDbTypeOptions: { value: DbType; label: string }[] = [
+  { value: "postgres", label: "PostgreSQL" },
+  { value: "mysql", label: "MySQL" },
+  { value: "mariadb", label: "MariaDB" },
+  { value: "mssql", label: "SQL Server" },
+  { value: "oracle", label: "Oracle" },
+  { value: "clickhouse", label: "ClickHouse" },
 ];
 
 const snapshotModeOptions = [
@@ -68,7 +80,7 @@ const sharedSourceCoreFields: FieldDefinition[] = [
   { key: "table.include.list", label: "Table Include List", required: true },
 ];
 
-const sourceSchemas: Record<DbType, FormSchema> = {
+const sourceSchemas: Record<SourceDbType, FormSchema> = {
   postgres: {
     defaults: {
       name: "postgres-source-connector",
@@ -207,6 +219,79 @@ const sourceSchemas: Record<DbType, FormSchema> = {
       { key: "database.server.id", label: "Database Server ID", required: false },
     ],
   },
+  mariadb: {
+    defaults: {
+      name: "mariadb-source-connector",
+      "connector.class": "io.debezium.connector.mysql.MySqlConnector",
+      "tasks.max": "1",
+      "database.hostname": "76.13.21.134",
+      "database.port": "3307",
+      "database.user": "cdc_user",
+      "database.password": "cdc_password",
+      "topic.prefix": "dbz",
+      "database.include.list": "mariadb_cdc",
+      "table.include.list": "mariadb_cdc.orders",
+      "snapshot.mode": "initial",
+      "openlineage.integration.enabled": "true",
+      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
+      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
+      "openlineage.integration.job.description": "MariaDB CDC source connector",
+      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
+      "openlineage.integration.job.owners": "Data Platform=maintainer",
+      transforms: "openlineage,unwrap",
+      "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
+      "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
+      "transforms.unwrap.drop.tombstones": "false",
+      "transforms.unwrap.delete.handling.mode": "rewrite",
+      "schema.history.internal.kafka.bootstrap.servers": "kafka:9093",
+      "schema.history.internal.kafka.topic": "schema-changes.mariadb_cdc",
+      "database.server.id": "184055",
+    },
+    essentialFields: [
+      ...sharedSourceCoreFields,
+      { key: "tasks.max", label: "Jumlah Tasks Maksimal", required: true },
+      { key: "database.include.list", label: "Database Include List", required: true },
+      {
+        key: "snapshot.mode",
+        label: "Snapshot Mode",
+        required: true,
+        type: "select",
+        options: snapshotModeOptions,
+      },
+      {
+        key: "schema.history.internal.kafka.bootstrap.servers",
+        label: "Schema History Kafka Bootstrap Servers",
+        required: true,
+      },
+      {
+        key: "schema.history.internal.kafka.topic",
+        label: "Schema History Kafka Topic",
+        required: true,
+      },
+    ],
+    optionalFields: [
+      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
+      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
+      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
+      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
+      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
+      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
+      { key: "transforms", label: "Transforms", required: false },
+      { key: "transforms.openlineage.type", label: "Transforms OpenLineage Type", required: false },
+      { key: "transforms.unwrap.type", label: "Transforms Unwrap Type", required: false },
+      {
+        key: "transforms.unwrap.drop.tombstones",
+        label: "Transforms Drop Tombstones",
+        required: false,
+      },
+      {
+        key: "transforms.unwrap.delete.handling.mode",
+        label: "Transforms Delete Handling",
+        required: false,
+      },
+      { key: "database.server.id", label: "Database Server ID", required: false },
+    ],
+  },
   mssql: {
     defaults: {
       name: "mssql-connector-v1",
@@ -300,6 +385,83 @@ const sourceSchemas: Record<DbType, FormSchema> = {
       { key: "value.converter.schemas.enable", label: "Value Converter Schemas Enable", required: false },
     ],
   },
+  oracle: {
+    defaults: {
+      name: "oracle-source-connector",
+      "connector.class": "io.debezium.connector.oracle.OracleConnector",
+      "tasks.max": "1",
+      "database.hostname": "oracle-demo",
+      "database.port": "1521",
+      "database.user": "ORACLECDC",
+      "database.password": "YourPassword123",
+      "database.dbname": "ORCLCDB",
+      "database.pdb.name": "XEPDB1",
+      "topic.prefix": "dbz",
+      "schema.include.list": "ORACLECDC",
+      "table.include.list": "ORACLECDC.ORDERS",
+      "snapshot.mode": "initial",
+      "openlineage.integration.enabled": "true",
+      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
+      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
+      "openlineage.integration.job.description": "Oracle CDC source connector",
+      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
+      "openlineage.integration.job.owners": "Data Platform=maintainer",
+      transforms: "openlineage,unwrap",
+      "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
+      "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
+      "transforms.unwrap.drop.tombstones": "false",
+      "transforms.unwrap.delete.handling.mode": "rewrite",
+      "schema.history.internal.kafka.bootstrap.servers": "kafka:9093",
+      "schema.history.internal.kafka.topic": "schema-changes.oraclecdc",
+      "decimal.handling.mode": "double",
+    },
+    essentialFields: [
+      ...sharedSourceCoreFields,
+      { key: "tasks.max", label: "Jumlah Tasks Maksimal", required: true },
+      { key: "database.dbname", label: "Database CDB Name", required: true },
+      { key: "database.pdb.name", label: "Database PDB Name", required: true },
+      { key: "schema.include.list", label: "Schema Include List", required: true },
+      {
+        key: "snapshot.mode",
+        label: "Snapshot Mode",
+        required: true,
+        type: "select",
+        options: snapshotModeOptions,
+      },
+      {
+        key: "schema.history.internal.kafka.bootstrap.servers",
+        label: "Schema History Kafka Bootstrap Servers",
+        required: true,
+      },
+      {
+        key: "schema.history.internal.kafka.topic",
+        label: "Schema History Kafka Topic",
+        required: true,
+      },
+    ],
+    optionalFields: [
+      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
+      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
+      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
+      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
+      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
+      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
+      { key: "transforms", label: "Transforms", required: false },
+      { key: "transforms.openlineage.type", label: "Transforms OpenLineage Type", required: false },
+      { key: "transforms.unwrap.type", label: "Transforms Unwrap Type", required: false },
+      {
+        key: "transforms.unwrap.drop.tombstones",
+        label: "Transforms Drop Tombstones",
+        required: false,
+      },
+      {
+        key: "transforms.unwrap.delete.handling.mode",
+        label: "Transforms Delete Handling",
+        required: false,
+      },
+      { key: "decimal.handling.mode", label: "Decimal Handling Mode", required: false },
+    ],
+  },
 };
 
 const sharedSinkEssentialFields: FieldDefinition[] = [
@@ -365,6 +527,52 @@ const sinkSchemas: Record<DbType, FormSchema> = {
     ],
     optionalFields: [{ key: "batch.size", label: "Batch Size", required: false }],
   },
+  mariadb: {
+    defaults: {
+      name: "mariadb-sink-connector",
+      "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
+      "tasks.max": "1",
+      topics: "sample.TestDatabase.dbo.orders",
+      "connection.url": "jdbc:mariadb://76.13.21.134:3307/mariadb_cdc",
+      "connection.driver": "org.mariadb.jdbc.Driver",
+      "connection.username": "cdc_user",
+      "connection.password": "cdc_password",
+      "hibernate.dialect": "org.hibernate.dialect.MariaDBDialect",
+      "openlineage.integration.enabled": "true",
+      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
+      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
+      "openlineage.integration.job.description": "MariaDB JDBC sink connector",
+      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
+      "openlineage.integration.job.owners": "Data Platform=maintainer",
+      "openlineage.integration.dataset.kafka.bootstrap.servers": "kafka:9093",
+      "insert.mode": "upsert",
+      "delete.enabled": "true",
+      "primary.key.mode": "record_key",
+      "primary.key.fields": "id",
+      "schema.evolution": "basic",
+      "table.name.format": "orders",
+      "batch.size": "3000",
+    },
+    essentialFields: [
+      ...sharedSinkEssentialFields,
+      { key: "connection.driver", label: "Connection Driver", required: true },
+      { key: "hibernate.dialect", label: "Hibernate Dialect", required: true },
+    ],
+    optionalFields: [
+      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
+      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
+      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
+      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
+      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
+      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
+      {
+        key: "openlineage.integration.dataset.kafka.bootstrap.servers",
+        label: "OpenLineage Dataset Kafka Bootstrap Servers",
+        required: false,
+      },
+      { key: "batch.size", label: "Batch Size", required: false },
+    ],
+  },
   mssql: {
     defaults: {
       name: "mssql-sink-connector",
@@ -385,9 +593,163 @@ const sinkSchemas: Record<DbType, FormSchema> = {
     essentialFields: sharedSinkEssentialFields,
     optionalFields: [{ key: "batch.size", label: "Batch Size", required: false }],
   },
+  oracle: {
+    defaults: {
+      name: "oracle-sink-connector",
+      "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
+      "tasks.max": "1",
+      topics: "sample.TestDatabase.dbo.orders",
+      "connection.url": "jdbc:oracle:thin:@//76.13.21.134:1521/XEPDB1",
+      "connection.driver": "oracle.jdbc.OracleDriver",
+      "connection.username": "ORACLECDC",
+      "connection.password": "YourPassword123",
+      "hibernate.dialect": "org.hibernate.dialect.OracleDialect",
+      "openlineage.integration.enabled": "true",
+      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
+      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
+      "openlineage.integration.job.description": "Oracle JDBC sink connector",
+      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
+      "openlineage.integration.job.owners": "Data Platform=maintainer",
+      "openlineage.integration.dataset.kafka.bootstrap.servers": "kafka:9093",
+      "insert.mode": "upsert",
+      "delete.enabled": "true",
+      "primary.key.mode": "record_key",
+      "primary.key.fields": "id",
+      "schema.evolution": "basic",
+      "table.name.format": "ORACLECDC.ORDERS",
+      "batch.size": "3000",
+    },
+    essentialFields: [
+      ...sharedSinkEssentialFields,
+      { key: "connection.driver", label: "Connection Driver", required: true },
+      { key: "hibernate.dialect", label: "Hibernate Dialect", required: true },
+    ],
+    optionalFields: [
+      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
+      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
+      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
+      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
+      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
+      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
+      {
+        key: "openlineage.integration.dataset.kafka.bootstrap.servers",
+        label: "OpenLineage Dataset Kafka Bootstrap Servers",
+        required: false,
+      },
+      { key: "batch.size", label: "Batch Size", required: false },
+    ],
+  },
+  clickhouse: {
+    defaults: {
+      name: "clickhouse-sink-connector",
+      "connector.class": "com.clickhouse.kafka.connect.ClickHouseSinkConnector",
+      "tasks.max": "1",
+      topics: "sample.TestDatabase.dbo.orders",
+      topic2TableMap: "sample.TestDatabase.dbo.orders=orders_cdc",
+      "clickhouse.table.name.format": "orders_cdc",
+      hostname: "76.13.21.134",
+      port: "8123",
+      ssl: "false",
+      database: "clickhouse_cdc",
+      username: "cdc_user",
+      password: "strong_password",
+      "openlineage.integration.enabled": "true",
+      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
+      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
+      "openlineage.integration.job.description": "ClickHouse sink connector",
+      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
+      "openlineage.integration.job.owners": "Data Platform=maintainer",
+      "openlineage.integration.dataset.kafka.bootstrap.servers": "kafka:9093",
+      exactlyOnce: "false",
+      "errors.retry.timeout": "60",
+      "consumer.override.auto.offset.reset": "earliest",
+      "consumer.override.max.poll.records": "16384",
+      ignorePartitionsWhenBatching: "true",
+      "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+      "key.converter.schemas.enable": "true",
+      "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+      "value.converter.schemas.enable": "true",
+      transforms: "unwrap",
+      "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
+      "transforms.unwrap.drop.tombstones": "true",
+      "transforms.unwrap.delete.tombstone.handling.mode": "rewrite",
+      "transforms.unwrap.delete.handling.mode": "rewrite",
+      "transforms.unwrap.add.fields": "op,table,source.ts_ms",
+      "transforms.unwrap.add.fields.prefix": "",
+      clickhouseSettings: "async_insert=1,wait_for_async_insert=1",
+    },
+    essentialFields: [
+      { key: "name", label: "Nama Connector", required: true },
+      { key: "connector.class", label: "Jenis Connector", required: true },
+      { key: "tasks.max", label: "Jumlah Tasks Maksimal", required: true },
+      { key: "topics", label: "Topik Kafka", required: true },
+      { key: "topic2TableMap", label: "Topic to Table Map", required: true },
+      { key: "clickhouse.table.name.format", label: "ClickHouse Table Name Format", required: true },
+      { key: "hostname", label: "ClickHouse Hostname", required: true },
+      { key: "port", label: "ClickHouse HTTP Port", required: true },
+      { key: "ssl", label: "Use SSL", required: true },
+      { key: "database", label: "Database Name", required: true },
+      { key: "username", label: "Username", required: true },
+      { key: "password", label: "Password", required: true, type: "password" },
+    ],
+    optionalFields: [
+      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
+      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
+      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
+      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
+      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
+      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
+      {
+        key: "openlineage.integration.dataset.kafka.bootstrap.servers",
+        label: "OpenLineage Dataset Kafka Bootstrap Servers",
+        required: false,
+      },
+      { key: "exactlyOnce", label: "Exactly Once", required: false },
+      { key: "errors.retry.timeout", label: "Errors Retry Timeout", required: false },
+      {
+        key: "consumer.override.auto.offset.reset",
+        label: "Consumer Auto Offset Reset",
+        required: false,
+      },
+      {
+        key: "consumer.override.max.poll.records",
+        label: "Consumer Max Poll Records",
+        required: false,
+      },
+      { key: "ignorePartitionsWhenBatching", label: "Ignore Partitions When Batching", required: false },
+      { key: "key.converter", label: "Key Converter", required: false },
+      { key: "key.converter.schemas.enable", label: "Key Converter Schemas Enable", required: false },
+      { key: "value.converter", label: "Value Converter", required: false },
+      { key: "value.converter.schemas.enable", label: "Value Converter Schemas Enable", required: false },
+      { key: "transforms", label: "Transforms", required: false },
+      { key: "transforms.unwrap.type", label: "Transforms Unwrap Type", required: false },
+      {
+        key: "transforms.unwrap.drop.tombstones",
+        label: "Transforms Drop Tombstones",
+        required: false,
+      },
+      {
+        key: "transforms.unwrap.delete.tombstone.handling.mode",
+        label: "Transforms Delete Tombstone Handling",
+        required: false,
+      },
+      {
+        key: "transforms.unwrap.delete.handling.mode",
+        label: "Transforms Delete Handling",
+        required: false,
+      },
+      { key: "transforms.unwrap.add.fields", label: "Transforms Add Fields", required: false },
+      {
+        key: "transforms.unwrap.add.fields.prefix",
+        label: "Transforms Add Fields Prefix",
+        required: false,
+      },
+      { key: "clickhouseSettings", label: "ClickHouse Settings", required: false },
+    ],
+  },
 };
 
-const sourceConditionalRequired: Record<DbType, { trigger: string; fields: string[] }[]> = {
+const sourceConditionalRequired: Record<SourceDbType, { trigger: string; fields: string[] }[]> = {
   postgres: [
     {
       trigger: "transforms",
@@ -412,7 +774,27 @@ const sourceConditionalRequired: Record<DbType, { trigger: string; fields: strin
       ],
     },
   ],
+  mariadb: [
+    {
+      trigger: "transforms",
+      fields: [
+        "transforms.unwrap.type",
+        "transforms.unwrap.drop.tombstones",
+        "transforms.unwrap.delete.handling.mode",
+      ],
+    },
+  ],
   mssql: [
+    {
+      trigger: "transforms",
+      fields: [
+        "transforms.unwrap.type",
+        "transforms.unwrap.drop.tombstones",
+        "transforms.unwrap.delete.handling.mode",
+      ],
+    },
+  ],
+  oracle: [
     {
       trigger: "transforms",
       fields: [
@@ -429,7 +811,21 @@ const detectDbType = (side: "source" | "sink", values?: Record<string, string>):
   const connectionUrl = (values?.["connection.url"] || "").toLowerCase();
   const driver = (values?.["connection.driver"] || "").toLowerCase();
   const dialect = (values?.["hibernate.dialect"] || "").toLowerCase();
+  const clickhouseTable = (values?.["clickhouse.table.name.format"] || "").toLowerCase();
 
+  if (
+    connectorClass.includes("clickhouse") ||
+    connectionUrl.includes("clickhouse") ||
+    clickhouseTable !== ""
+  ) {
+    return "clickhouse";
+  }
+  if (connectorClass.includes("oracle") || connectionUrl.includes("oracle") || driver.includes("oracle")) {
+    return "oracle";
+  }
+  if (connectionUrl.includes("mariadb") || driver.includes("mariadb") || dialect.includes("mariadb")) {
+    return "mariadb";
+  }
   if (connectorClass.includes("sqlserver") || connectionUrl.includes("sqlserver")) return "mssql";
   if (
     connectorClass.includes("mysql") ||
@@ -451,28 +847,43 @@ export function ConfigurationForm({
   initialValues,
 }: ConfigurationFormProps) {
   const isSource = side === "source";
-  const schemas = isSource ? sourceSchemas : sinkSchemas;
+  const availableOptions = isSource ? sourceDbTypeOptions : sinkDbTypeOptions;
+
+  const getSchema = (dbType: DbType): FormSchema => {
+    if (isSource) {
+      const sourceType = dbType === "clickhouse" ? "mysql" : dbType;
+      return sourceSchemas[sourceType as SourceDbType];
+    }
+    return sinkSchemas[dbType];
+  };
 
   const initialDbType = useMemo(
-    () => detectDbType(side, initialValues),
-    [side, initialValues]
+    () => {
+      const detected = detectDbType(side, initialValues);
+      if (isSource && detected === "clickhouse") {
+        return "mysql" as DbType;
+      }
+      return detected;
+    },
+    [side, initialValues, isSource]
   );
   const [selectedDbType, setSelectedDbType] = useState<DbType>(initialDbType);
 
   const allKnownFieldKeys = useMemo(() => {
     const keys = new Set<string>(["name"]);
+    const schemaValues = isSource ? Object.values(sourceSchemas) : Object.values(sinkSchemas);
 
-    Object.values(schemas).forEach((schema) => {
+    schemaValues.forEach((schema) => {
       Object.keys(schema.defaults).forEach((key) => keys.add(key));
       schema.essentialFields.forEach((field) => keys.add(field.key));
       schema.optionalFields.forEach((field) => keys.add(field.key));
     });
 
     return keys;
-  }, [schemas]);
+  }, [isSource]);
 
   const buildConfig = (dbType: DbType, previousConfig?: Record<string, string>) => {
-    const schema = schemas[dbType];
+    const schema = getSchema(dbType);
     const formFields = [...schema.essentialFields, ...schema.optionalFields];
     const keySet = new Set<string>([
       "name",
@@ -498,9 +909,10 @@ export function ConfigurationForm({
     setConfig(buildConfig(initialDbType));
   }, [initialDbType]);
 
-  const defaults = schemas[selectedDbType].defaults;
-  const essentialFields = schemas[selectedDbType].essentialFields;
-  const optionalFields = schemas[selectedDbType].optionalFields;
+  const selectedSchema = getSchema(selectedDbType);
+  const defaults = selectedSchema.defaults;
+  const essentialFields = selectedSchema.essentialFields;
+  const optionalFields = selectedSchema.optionalFields;
   const allFormFields = useMemo(() => [...essentialFields, ...optionalFields], [
     essentialFields,
     optionalFields,
@@ -583,7 +995,7 @@ export function ConfigurationForm({
     }
 
     if (isSource) {
-      const rules = sourceConditionalRequired[selectedDbType];
+      const rules = sourceConditionalRequired[selectedDbType as SourceDbType] || [];
 
       for (const rule of rules) {
         const triggerValue = (config[rule.trigger] || "").trim();
@@ -698,7 +1110,7 @@ export function ConfigurationForm({
                 <SelectValue placeholder="Pilih tipe database" />
               </SelectTrigger>
               <SelectContent>
-                {dbTypeOptions.map((option) => (
+                {availableOptions.map((option) => (
                   <SelectItem key={option.value} value={option.value}>
                     <DatabaseTypeLabel type={option.label} />
                   </SelectItem>

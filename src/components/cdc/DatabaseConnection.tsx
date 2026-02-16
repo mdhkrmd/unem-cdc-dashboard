@@ -23,12 +23,26 @@ interface DatabaseConnectionProps {
 const defaultPorts: Record<string, string> = {
   PostgreSQL: "5432",
   MySQL: "3306",
+  MariaDB: "3307",
   "SQL Server": "1433",
+  Oracle: "1521",
+  ClickHouse: "8123",
 };
 
-const dbTypeOptions = ["PostgreSQL", "MySQL", "SQL Server"] as const;
+const sourceDbTypeOptions = ["PostgreSQL", "MySQL", "MariaDB", "SQL Server", "Oracle"] as const;
+const sinkDbTypeOptions = [
+  "PostgreSQL",
+  "MySQL",
+  "MariaDB",
+  "SQL Server",
+  "Oracle",
+  "ClickHouse",
+] as const;
 
 export function DatabaseConnection({ side, onConnect }: DatabaseConnectionProps) {
+  const isSource = side === "source";
+  const dbTypeOptions = isSource ? sourceDbTypeOptions : sinkDbTypeOptions;
+
   const [config, setConfig] = useState<DatabaseConfig>({
     type: "",
     host: "",
@@ -90,7 +104,6 @@ export function DatabaseConnection({ side, onConnect }: DatabaseConnectionProps)
     }
   };
 
-  const isSource = side === "source";
   const Icon = isSource ? Database : Server;
 
   return (
