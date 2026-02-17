@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { Plus, Pencil, Trash2, Play, Pause, AlertCircle, Copy } from "lucide-react";
+import { Plus, Pencil, Trash2, Play, Pause, AlertCircle, Copy, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -41,21 +41,30 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { ConfigurationForm } from "./ConfigurationForm";
+import { KafkaSinkConfigurationForm } from "./KafkaSinkConfigurationForm";
 import { DatabaseTypeLabel } from "./DatabaseTypeIcon";
 import { type Connector } from "@/lib/mock-data";
 import { apiUrl } from "@/lib/api";
 
+const KAFKA_CONNECT_HOST_PORT_STORAGE_KEY = "kafka-connect-host-port";
+
 export function ConnectorList() {
   const [connectors, setConnectors] = useState<Connector[]>([]);
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [kafkaConnectors, setKafkaConnectors] = useState<Connector[]>([]);
+  const [kafkaConnectHostPort, setKafkaConnectHostPort] = useState(() => {
+    if (typeof window === "undefined") return "76.13.21.134:18083";
+    return localStorage.getItem(KAFKA_CONNECT_HOST_PORT_STORAGE_KEY) || "76.13.21.134:18083";
+  });
+  const [deleteTarget, setDeleteTarget] = useState<{ name: string; connectHostPort?: string } | null>(null);
   const [controlTarget, setControlTarget] = useState<{
     connector: Connector;
-    action: "pause" | "resume";
+    action: "pause" | "resume" | "restart";
+    connectHostPort?: string;
   } | null>(null);
-  const [editTarget, setEditTarget] = useState<Connector | null>(null);
+  const [editTarget, setEditTarget] = useState<{ connector: Connector; connectHostPort?: string } | null>(null);
   const [editConfig, setEditConfig] = useState<Record<string, string> | null>(null);
   const [isEditLoading, setIsEditLoading] = useState(false);
-  const [statusTarget, setStatusTarget] = useState<string | null>(null);
+  const [statusTarget, setStatusTarget] = useState<{ name: string; connectHostPort?: string } | null>(null);
   const [statusLog, setStatusLog] = useState<string>("");
   const [isStatusLoading, setIsStatusLoading] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -66,23 +75,70 @@ export function ConnectorList() {
   const manualCopyRef = useRef<HTMLTextAreaElement | null>(null);
   const rapidRefreshRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const normalizeConnectUrl = (hostPort: string) => {
+    const trimmed = hostPort.trim();
+    if (!trimmed) return "";
+    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+      return trimmed.replace(/\/$/, "");
+    }
+    return `http://${trimmed.replace(/\/$/, "")}`;
+  };
+
+  const connectorApiUrl = (path: string, connectHostPort?: string) => {
+    const connectUrl = connectHostPort ? normalizeConnectUrl(connectHostPort) : "";
+    if (!connectUrl) return apiUrl(path);
+    const separator = apiUrl(path).includes("?") ? "&" : "?";
+    return `${apiUrl(path)}${separator}connect_url=${encodeURIComponent(connectUrl)}`;
+  };
+
+  const isKafkaSinkConnector = (connector: Connector) =>
+    connector.dbType.toLowerCase() === "kafka" ||
+    (connector.connectorClass || "").toLowerCase().includes("mirror");
+
   const fetchConnectors = async () => {
     try {
       const response = await fetch(apiUrl("/connectors"));
       if (!response.ok) throw new Error("Failed to fetch connectors");
       const data = await response.json();
-      setConnectors(data);
+      setConnectors(data.filter((item: Connector) => !isKafkaSinkConnector(item)));
     } catch (error) {
       console.error("Error fetching connectors:", error);
       toast.error("Gagal mengambil data connector dari backend");
     }
   };
 
+  const fetchKafkaConnectors = async (hostPort = kafkaConnectHostPort) => {
+    const connectUrl = normalizeConnectUrl(hostPort);
+    if (!connectUrl) {
+      setKafkaConnectors([]);
+      return;
+    }
+
+    try {
+      const response = await fetch(connectorApiUrl("/connectors", hostPort));
+      if (!response.ok) throw new Error("Failed to fetch connectors");
+      const data = await response.json();
+      setKafkaConnectors(data.filter((item: Connector) => isKafkaSinkConnector(item)));
+    } catch (error) {
+      console.error("Error fetching kafka connectors:", error);
+      setKafkaConnectors([]);
+      toast.error("Gagal mengambil data sink Kafka dari backend");
+    }
+  };
+
   useEffect(() => {
+    localStorage.setItem(KAFKA_CONNECT_HOST_PORT_STORAGE_KEY, kafkaConnectHostPort);
+
     fetchConnectors();
-    const interval = setInterval(fetchConnectors, 5000); // Poll every 5 seconds
+    fetchKafkaConnectors(kafkaConnectHostPort);
+
+    const interval = setInterval(() => {
+      fetchConnectors();
+      fetchKafkaConnectors(kafkaConnectHostPort);
+    }, 5000);
+
     return () => clearInterval(interval);
-  }, []);
+  }, [kafkaConnectHostPort]);
 
   useEffect(() => {
     setIsSecureContext(window.isSecureContext);
@@ -122,10 +178,10 @@ export function ConnectorList() {
     }
   };
 
-  const handleDelete = async (name: string) => {
+  const handleDelete = async (name: string, connectHostPort?: string) => {
     try {
       const response = await fetch(
-        apiUrl(`/connectors/${encodeURIComponent(name)}`),
+        connectorApiUrl(`/connectors/${encodeURIComponent(name)}`, connectHostPort),
         { method: "DELETE" }
       );
 
@@ -144,21 +200,25 @@ export function ConnectorList() {
 
       setDeleteTarget(null);
       toast.success(`Connector "${name}" berhasil dihapus`);
-      await fetchConnectors();
+      if (connectHostPort) {
+        await fetchKafkaConnectors(connectHostPort);
+      } else {
+        await fetchConnectors();
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown error";
       toast.error(`Gagal menghapus connector: ${message}`);
     }
   };
 
-  const handleOpenEdit = async (connector: Connector) => {
-    setEditTarget(connector);
+  const handleOpenEdit = async (connector: Connector, connectHostPort?: string) => {
+    setEditTarget({ connector, connectHostPort });
     setEditConfig(null);
     setIsEditLoading(true);
 
     try {
       const response = await fetch(
-        apiUrl(`/connectors/${encodeURIComponent(connector.name)}/config`)
+        connectorApiUrl(`/connectors/${encodeURIComponent(connector.name)}/config`, connectHostPort)
       );
 
       if (!response.ok) {
@@ -189,9 +249,10 @@ export function ConnectorList() {
     setEditTarget(null);
     setEditConfig(null);
     await fetchConnectors();
+    await fetchKafkaConnectors();
   };
 
-  const triggerRapidRefresh = () => {
+  const triggerRapidRefresh = (connectHostPort?: string) => {
     if (rapidRefreshRef.current) {
       clearInterval(rapidRefreshRef.current);
       rapidRefreshRef.current = null;
@@ -200,7 +261,11 @@ export function ConnectorList() {
     let refreshCount = 0;
     rapidRefreshRef.current = setInterval(() => {
       refreshCount += 1;
-      fetchConnectors();
+      if (connectHostPort) {
+        fetchKafkaConnectors(connectHostPort);
+      } else {
+        fetchConnectors();
+      }
 
       if (refreshCount >= 5 && rapidRefreshRef.current) {
         clearInterval(rapidRefreshRef.current);
@@ -211,7 +276,8 @@ export function ConnectorList() {
 
   const handleConnectorControl = async (
     connector: Connector,
-    action: "pause" | "resume"
+    action: "pause" | "resume" | "restart",
+    connectHostPort?: string
   ) => {
     if (action === "resume" && connector.status === "running") {
       toast.info(`Connector "${connector.name}" sedang berjalan`);
@@ -227,9 +293,10 @@ export function ConnectorList() {
     setActionLoadingKey(loadingKey);
 
     try {
+      const method = action === "restart" ? "POST" : "PUT";
       const response = await fetch(
-        apiUrl(`/connectors/${encodeURIComponent(connector.name)}/${action}`),
-        { method: "PUT" }
+        connectorApiUrl(`/connectors/${encodeURIComponent(connector.name)}/${action}`, connectHostPort),
+        { method }
       );
 
       if (!response.ok) {
@@ -237,7 +304,7 @@ export function ConnectorList() {
         const errorMessage =
           errorData?.detail?.message ||
           errorData?.detail ||
-          `Gagal ${action === "pause" ? "pause" : "resume"} connector`;
+          `Gagal ${action} connector`;
         throw new Error(
           typeof errorMessage === "string"
             ? errorMessage
@@ -245,18 +312,23 @@ export function ConnectorList() {
         );
       }
 
-      toast.success(
-        action === "pause"
-          ? `Connector "${connector.name}" berhasil di-pause. CDC berhenti sementara.`
-          : `Connector "${connector.name}" berhasil di-resume. CDC berjalan kembali.`
-      );
-      await fetchConnectors();
-      triggerRapidRefresh();
+      if (action === "pause") {
+        toast.success(`Connector "${connector.name}" berhasil di-pause. CDC berhenti sementara.`);
+      } else if (action === "resume") {
+        toast.success(`Connector "${connector.name}" berhasil di-resume. CDC berjalan kembali.`);
+      } else {
+        toast.success(`Connector "${connector.name}" berhasil di-restart.`);
+      }
+
+      if (connectHostPort) {
+        await fetchKafkaConnectors(connectHostPort);
+      } else {
+        await fetchConnectors();
+      }
+      triggerRapidRefresh(connectHostPort);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown error";
-      toast.error(
-        `Gagal ${action === "pause" ? "pause" : "resume"} connector: ${message}`
-      );
+      toast.error(`Gagal ${action} connector: ${message}`);
     } finally {
       setActionLoadingKey((prev) => (prev === loadingKey ? null : prev));
     }
@@ -264,7 +336,8 @@ export function ConnectorList() {
 
   const handleOpenControlConfirm = (
     connector: Connector,
-    action: "pause" | "resume"
+    action: "pause" | "resume" | "restart",
+    connectHostPort?: string
   ) => {
     if (action === "resume" && connector.status === "running") {
       toast.info(`Connector "${connector.name}" sedang berjalan`);
@@ -276,11 +349,11 @@ export function ConnectorList() {
       return;
     }
 
-    setControlTarget({ connector, action });
+    setControlTarget({ connector, action, connectHostPort });
   };
 
-  const handleOpenStatus = async (connectorName: string) => {
-    setStatusTarget(connectorName);
+  const handleOpenStatus = async (connectorName: string, connectHostPort?: string) => {
+    setStatusTarget({ name: connectorName, connectHostPort });
     setStatusLog("");
     setStatusError(null);
     setStatusFetchedAt(null);
@@ -289,7 +362,7 @@ export function ConnectorList() {
 
     try {
       const response = await fetch(
-        apiUrl(`/connectors/${encodeURIComponent(connectorName)}/status`)
+        connectorApiUrl(`/connectors/${encodeURIComponent(connectorName)}/status`, connectHostPort)
       );
 
       if (!response.ok) {
@@ -421,13 +494,23 @@ export function ConnectorList() {
             {isEditLoading || !editConfig || !editTarget ? (
               <div className="py-8 text-sm text-muted-foreground">Memuat konfigurasi connector...</div>
             ) : (
-              <ConfigurationForm
-                mode="edit"
-                side={editTarget.type === "sink" ? "sink" : "source"}
-                connectorName={editTarget.name}
-                initialValues={{ name: editTarget.name, ...editConfig }}
-                onSuccess={handleEditSuccess}
-              />
+              isKafkaSinkConnector(editTarget.connector) ? (
+                <KafkaSinkConfigurationForm
+                  mode="edit"
+                  connectHostPort={editTarget.connectHostPort || kafkaConnectHostPort}
+                  connectorName={editTarget.connector.name}
+                  initialValues={{ name: editTarget.connector.name, ...editConfig }}
+                  onSuccess={handleEditSuccess}
+                />
+              ) : (
+                <ConfigurationForm
+                  mode="edit"
+                  side={editTarget.connector.type === "sink" ? "sink" : "source"}
+                  connectorName={editTarget.connector.name}
+                  initialValues={{ name: editTarget.connector.name, ...editConfig }}
+                  onSuccess={handleEditSuccess}
+                />
+              )
             )}
           </DialogContent>
         </Dialog>
@@ -448,7 +531,7 @@ export function ConnectorList() {
             <DialogHeader className="space-y-2">
               <DialogTitle>
                 Connector Status Log
-                {statusTarget ? `: ${statusTarget}` : ""}
+                {statusTarget ? `: ${statusTarget.name}` : ""}
               </DialogTitle>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -593,6 +676,23 @@ export function ConnectorList() {
                     </Tooltip>
                     <Tooltip>
                       <TooltipTrigger asChild>
+                        <span className="inline-flex">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            aria-label="Restart connector"
+                            disabled={actionLoadingKey === `${connector.name}:restart`}
+                            onClick={() => handleOpenControlConfirm(connector, "restart")}
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          </Button>
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent>Restart</TooltipContent>
+                    </Tooltip>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
                         <Button
                           variant="ghost"
                           size="icon"
@@ -612,7 +712,7 @@ export function ConnectorList() {
                           size="icon"
                           className="h-8 w-8 text-destructive hover:text-destructive"
                           aria-label="Delete connector"
-                          onClick={() => setDeleteTarget(connector.name)}
+                          onClick={() => setDeleteTarget({ name: connector.name })}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -627,12 +727,201 @@ export function ConnectorList() {
         </Table>
       </div>
 
+      <div className="mt-8">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-semibold text-foreground">List All Sink Kafka Connectors</h2>
+            <p className="text-sm text-muted-foreground">
+              Daftar connector sink Kafka (MirrorSourceConnector)
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Dialog>
+              <DialogTrigger asChild>
+                <Button size="sm">
+                  <Plus className="mr-2 h-4 w-4" />
+                  Add Sink Kafka
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-2xl">
+                <DialogHeader>
+                  <DialogTitle>Add New Sink Kafka Connector</DialogTitle>
+                </DialogHeader>
+                <KafkaSinkConfigurationForm
+                  connectHostPort={kafkaConnectHostPort}
+                  onConnectHostPortChange={setKafkaConnectHostPort}
+                  onSuccess={(hostPort) => fetchKafkaConnectors(hostPort || kafkaConnectHostPort)}
+                />
+              </DialogContent>
+            </Dialog>
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-border bg-card overflow-hidden">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-muted/50">
+                <TableHead className="font-medium">Nama Connector</TableHead>
+                <TableHead className="font-medium">Tipe</TableHead>
+                <TableHead className="font-medium">IP Address:Port</TableHead>
+                <TableHead className="font-medium">Status</TableHead>
+                <TableHead className="text-right font-medium">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {kafkaConnectors.map((connector) => {
+                const rowConnectHostPort = connector.connectHostPort || kafkaConnectHostPort;
+
+                return (
+                <TableRow key={`kafka-${connector.name}`} className="hover:bg-muted/30">
+                  <TableCell className="font-mono text-sm">{connector.name}</TableCell>
+                  <TableCell>
+                    <Badge variant="outline" className="capitalize">
+                      {connector.type}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="font-mono text-sm text-muted-foreground">
+                    {rowConnectHostPort}
+                  </TableCell>
+                  <TableCell>
+                    <Badge
+                      variant={statusVariant(connector.status)}
+                      className="gap-1 capitalize"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleOpenStatus(connector.name, rowConnectHostPort)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          handleOpenStatus(connector.name, rowConnectHostPort);
+                        }
+                      }}
+                    >
+                      {statusIcon(connector.status)}
+                      {connector.status}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-1">
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span className="inline-flex">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
+                              aria-label="Pause connector"
+                              disabled={
+                                actionLoadingKey === `${connector.name}:pause` ||
+                                connector.status === "paused"
+                              }
+                              onClick={() =>
+                                handleOpenControlConfirm(connector, "pause", rowConnectHostPort)
+                              }
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="inline-flex w-3 items-center justify-center text-[11px] font-semibold leading-none"
+                              >
+                                ▐▐
+                              </span>
+                            </Button>
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent>Jeda</TooltipContent>
+                      </Tooltip>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span className="inline-flex">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
+                              aria-label="Resume connector"
+                              disabled={
+                                actionLoadingKey === `${connector.name}:resume` ||
+                                connector.status === "running"
+                              }
+                              onClick={() =>
+                                handleOpenControlConfirm(connector, "resume", rowConnectHostPort)
+                              }
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="inline-flex w-3 items-center justify-center text-[11px] font-semibold leading-none"
+                              >
+                                ▶
+                              </span>
+                            </Button>
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent>Lanjutkan</TooltipContent>
+                      </Tooltip>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span className="inline-flex">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
+                              aria-label="Restart connector"
+                              disabled={actionLoadingKey === `${connector.name}:restart`}
+                              onClick={() =>
+                                handleOpenControlConfirm(connector, "restart", rowConnectHostPort)
+                              }
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                            </Button>
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent>Restart</TooltipContent>
+                      </Tooltip>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            aria-label="Edit connector"
+                            onClick={() => handleOpenEdit(connector, rowConnectHostPort)}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>Ubah</TooltipContent>
+                      </Tooltip>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-destructive hover:text-destructive"
+                            aria-label="Delete connector"
+                            onClick={() =>
+                              setDeleteTarget({ name: connector.name, connectHostPort: rowConnectHostPort })
+                            }
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>Hapus</TooltipContent>
+                      </Tooltip>
+                    </div>
+                  </TableCell>
+                </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
+
       <AlertDialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Hapus Connector?</AlertDialogTitle>
             <AlertDialogDescription>
-              Connector <span className="font-mono font-semibold">{deleteTarget}</span> akan
+              Connector <span className="font-mono font-semibold">{deleteTarget?.name}</span> akan
               dihapus secara permanen. Aksi ini tidak dapat dibatalkan.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -640,7 +929,9 @@ export function ConnectorList() {
             <AlertDialogCancel>Batal</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={() => deleteTarget && handleDelete(deleteTarget)}
+              onClick={() =>
+                deleteTarget && handleDelete(deleteTarget.name, deleteTarget.connectHostPort)
+              }
             >
               Hapus
             </AlertDialogAction>
@@ -651,13 +942,19 @@ export function ConnectorList() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {controlTarget?.action === "pause" ? "Jeda Connector?" : "Lanjutkan Connector?"}
+              {controlTarget?.action === "pause"
+                ? "Jeda Connector?"
+                : controlTarget?.action === "resume"
+                  ? "Lanjutkan Connector?"
+                  : "Restart Connector?"}
             </AlertDialogTitle>
             <AlertDialogDescription>
               Connector <span className="font-mono font-semibold">{controlTarget?.connector.name}</span>{" "}
               {controlTarget?.action === "pause"
                 ? "akan dijeda dan CDC berhenti sementara sampai dilanjutkan kembali."
-                : "akan dilanjutkan dan CDC berjalan kembali."}
+                : controlTarget?.action === "resume"
+                  ? "akan dilanjutkan dan CDC berjalan kembali."
+                  : "akan di-restart untuk memulai ulang proses CDC connector ini."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -666,16 +963,22 @@ export function ConnectorList() {
               className={
                 controlTarget?.action === "pause"
                   ? "bg-amber-600 text-white hover:bg-amber-700"
-                  : "bg-emerald-600 text-white hover:bg-emerald-700"
+                  : controlTarget?.action === "resume"
+                    ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                    : "bg-sky-600 text-white hover:bg-sky-700"
               }
               onClick={() => {
                 if (!controlTarget) return;
-                const { connector, action } = controlTarget;
+                const { connector, action, connectHostPort } = controlTarget;
                 setControlTarget(null);
-                handleConnectorControl(connector, action);
+                handleConnectorControl(connector, action, connectHostPort);
               }}
             >
-              {controlTarget?.action === "pause" ? "Jeda" : "Lanjutkan"}
+              {controlTarget?.action === "pause"
+                ? "Jeda"
+                : controlTarget?.action === "resume"
+                  ? "Lanjutkan"
+                  : "Restart"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

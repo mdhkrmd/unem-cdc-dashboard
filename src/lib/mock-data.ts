@@ -3,6 +3,8 @@ export interface Connector {
     type: "source" | "sink";
     status: "running" | "paused" | "failed";
     dbType: string;
+    connectorClass?: string;
+    connectHostPort?: string;
 }
 
 export const mockConnectors: Connector[] = [
