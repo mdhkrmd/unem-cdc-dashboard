@@ -3,7 +3,7 @@
   "config": {
     "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
     "tasks.max": "1",
-    "topics": "sample.TestDatabase.dbo.orders",
+    "topics": "dbz.ORACLECDC.ORDERS",
     "connection.url": "jdbc:mariadb://76.13.21.134:3307/mariadb_cdc",
     "connection.driver": "org.mariadb.jdbc.Driver",
     "connection.username": "cdc_user",
@@ -19,7 +19,7 @@
     "insert.mode": "upsert",
     "delete.enabled": "true",
     "primary.key.mode": "record_key",
-    "primary.key.fields": "id",
+    "primary.key.fields": "ID",
     "schema.evolution": "basic",
     "table.name.format": "orders",
     "batch.size": "3000"

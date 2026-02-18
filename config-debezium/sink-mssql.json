@@ -3,7 +3,7 @@
   "config": {
     "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
     "tasks.max": "1",
-    "topics": "dbz.public.orders",
+    "topics": "dbz.ORACLECDC.ORDERS",
     "connection.url": "jdbc:sqlserver://76.13.21.134:11433;databaseName=sink_mssql;encrypt=false;trustServerCertificate=true",
     "connection.username": "SA",
     "connection.password": "MyStrongPassword123!",
@@ -17,7 +17,7 @@
     "insert.mode": "upsert",
     "delete.enabled": "true",
     "primary.key.mode": "record_key",
-    "primary.key.fields": "id",
+    "primary.key.fields": "ID",
     "schema.evolution": "basic",
     "table.name.format": "dbo.orders",
     "batch.size": "3000"

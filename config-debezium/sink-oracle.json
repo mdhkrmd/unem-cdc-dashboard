@@ -3,7 +3,7 @@
     "config": {
         "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
         "tasks.max": "1",
-        "topics": "sample.TestDatabase.dbo.orders",
+        "topics": "dbz.mariadb_cdc.orders",
         "connection.url": "jdbc:oracle:thin:@//76.13.21.134:1521/XEPDB1",
         "connection.driver": "oracle.jdbc.OracleDriver",
         "connection.username": "ORACLECDC",
