@@ -9,7 +9,7 @@
         "database.password": "StrongPass123",
         "database.dbname": "XE",
         "database.pdb.name": "XEPDB1",
-        "topic.prefix": "dbz",
+        "topic.prefix": "orc",
         "schema.include.list": "ORACLECDC",
         "table.include.list": "ORACLECDC.ORDERS",
         "snapshot.mode": "initial",

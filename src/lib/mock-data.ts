@@ -4,6 +4,7 @@ export interface Connector {
     status: "running" | "paused" | "failed";
     dbType: string;
     connectorClass?: string;
+    topic?: string;
     connectHostPort?: string;
 }
 

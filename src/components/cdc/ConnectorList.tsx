@@ -51,6 +51,8 @@ const KAFKA_CONNECT_HOST_PORT_STORAGE_KEY = "kafka-connect-host-port";
 export function ConnectorList() {
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [kafkaConnectors, setKafkaConnectors] = useState<Connector[]>([]);
+  const [isAddConnectorOpen, setIsAddConnectorOpen] = useState(false);
+  const [isAddSinkKafkaOpen, setIsAddSinkKafkaOpen] = useState(false);
   const [kafkaConnectHostPort, setKafkaConnectHostPort] = useState(() => {
     if (typeof window === "undefined") return "76.13.21.134:18083";
     return localStorage.getItem(KAFKA_CONNECT_HOST_PORT_STORAGE_KEY) || "76.13.21.134:18083";
@@ -459,7 +461,7 @@ export function ConnectorList() {
             Daftar connector CDC yang terdaftar
           </p>
         </div>
-        <Dialog>
+        <Dialog open={isAddConnectorOpen} onOpenChange={setIsAddConnectorOpen}>
           <DialogTrigger asChild>
             <Button size="sm">
               <Plus className="mr-2 h-4 w-4" />
@@ -476,10 +478,22 @@ export function ConnectorList() {
                 <TabsTrigger value="sink">Sink Configuration</TabsTrigger>
               </TabsList>
               <TabsContent value="source">
-                <ConfigurationForm side="source" onSuccess={fetchConnectors} />
+                <ConfigurationForm
+                  side="source"
+                  onSuccess={() => {
+                    fetchConnectors();
+                    setIsAddConnectorOpen(false);
+                  }}
+                />
               </TabsContent>
               <TabsContent value="sink">
-                <ConfigurationForm side="sink" onSuccess={fetchConnectors} />
+                <ConfigurationForm
+                  side="sink"
+                  onSuccess={() => {
+                    fetchConnectors();
+                    setIsAddConnectorOpen(false);
+                  }}
+                />
               </TabsContent>
             </Tabs>
           </DialogContent>
@@ -584,13 +598,14 @@ export function ConnectorList() {
       <div className="rounded-lg border border-border bg-card overflow-hidden">
         <Table>
           <TableHeader>
-            <TableRow className="bg-muted/50">
-              <TableHead className="font-medium">Nama Connector</TableHead>
-              <TableHead className="font-medium">Tipe</TableHead>
-              <TableHead className="font-medium">Database</TableHead>
-              <TableHead className="font-medium">Status</TableHead>
-              <TableHead className="text-right font-medium">Actions</TableHead>
-            </TableRow>
+              <TableRow className="bg-muted/50">
+                <TableHead className="font-medium">Nama Connector</TableHead>
+                <TableHead className="font-medium">Tipe</TableHead>
+                <TableHead className="font-medium">Topik</TableHead>
+                <TableHead className="font-medium">Database</TableHead>
+                <TableHead className="font-medium">Status</TableHead>
+                <TableHead className="text-right font-medium">Actions</TableHead>
+              </TableRow>
           </TableHeader>
           <TableBody>
             {connectors.map((connector) => (
@@ -600,6 +615,9 @@ export function ConnectorList() {
                   <Badge variant="outline" className="capitalize">
                     {connector.type}
                   </Badge>
+                </TableCell>
+                <TableCell className="font-mono text-sm text-muted-foreground">
+                  {connector.topic || "-"}
                 </TableCell>
                 <TableCell className="text-sm text-muted-foreground">
                   <DatabaseTypeLabel type={connector.dbType} />
@@ -736,7 +754,7 @@ export function ConnectorList() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Dialog>
+            <Dialog open={isAddSinkKafkaOpen} onOpenChange={setIsAddSinkKafkaOpen}>
               <DialogTrigger asChild>
                 <Button size="sm">
                   <Plus className="mr-2 h-4 w-4" />
@@ -750,7 +768,10 @@ export function ConnectorList() {
                 <KafkaSinkConfigurationForm
                   connectHostPort={kafkaConnectHostPort}
                   onConnectHostPortChange={setKafkaConnectHostPort}
-                  onSuccess={(hostPort) => fetchKafkaConnectors(hostPort || kafkaConnectHostPort)}
+                  onSuccess={(hostPort) => {
+                    fetchKafkaConnectors(hostPort || kafkaConnectHostPort);
+                    setIsAddSinkKafkaOpen(false);
+                  }}
                 />
               </DialogContent>
             </Dialog>
@@ -763,6 +784,7 @@ export function ConnectorList() {
               <TableRow className="bg-muted/50">
                 <TableHead className="font-medium">Nama Connector</TableHead>
                 <TableHead className="font-medium">Tipe</TableHead>
+                <TableHead className="font-medium">Topik</TableHead>
                 <TableHead className="font-medium">IP Address:Port</TableHead>
                 <TableHead className="font-medium">Status</TableHead>
                 <TableHead className="text-right font-medium">Actions</TableHead>
@@ -779,6 +801,9 @@ export function ConnectorList() {
                     <Badge variant="outline" className="capitalize">
                       {connector.type}
                     </Badge>
+                  </TableCell>
+                  <TableCell className="font-mono text-sm text-muted-foreground">
+                    {connector.topic || "-"}
                   </TableCell>
                   <TableCell className="font-mono text-sm text-muted-foreground">
                     {rowConnectHostPort}

@@ -122,6 +122,21 @@ def get_connectors(connect_url: Optional[str] = None):
                     config_resp.json() if config_resp.status_code == 200 else {}
                 )
                 connector_class = connector_config.get("connector.class", "")
+                topic_prefix = (connector_config.get("topic.prefix") or "").strip()
+                table_include_list = (
+                    connector_config.get("table.include.list") or ""
+                ).strip()
+
+                if connector_type == "source" and topic_prefix and table_include_list:
+                    topic = f"{topic_prefix}.{table_include_list}"
+                else:
+                    topic = (
+                        connector_config.get("topics")
+                        or connector_config.get("topics.regex")
+                        or connector_config.get("topic.prefix")
+                        or connector_config.get("topic")
+                        or "-"
+                    )
 
                 # Infer DB type from name (simple heuristic)
                 db_type = "Unknown"
@@ -170,6 +185,7 @@ def get_connectors(connect_url: Optional[str] = None):
                         "type": connector_type,
                         "dbType": db_type,
                         "connectorClass": connector_class,
+                        "topic": str(topic),
                         "connectHostPort": connect_host_port,
                         "status": state,
                     }
