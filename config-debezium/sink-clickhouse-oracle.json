@@ -6,7 +6,7 @@
         "topics": "orcch.ORACLECDC.ORDERS_CH_V2",
         "topic2TableMap": "orcch.ORACLECDC.ORDERS_CH_V2=orders_cdc_oracle_v2",
         "clickhouse.table.name.format": "orders_cdc_oracle_v2",
-        "hostname": "76.13.21.134",
+        "hostname": "76.13.198.32",
         "port": "8123",
         "ssl": "false",
         "database": "clickhouse_cdc",

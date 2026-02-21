@@ -4,7 +4,7 @@
         "auto.create": "true",
         "auto.evolve": "true",
         "bootstrap.servers": "kafka:19092",
-        "connection.url": "jdbc:postgresql://76.13.21.134:5433/test_cdc_sink_mssql",
+        "connection.url": "jdbc:postgresql://76.13.198.32:5433/test_cdc_sink_mssql",
         "connection.username": "postgres",
         "connection.password": "postgres",
         "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",

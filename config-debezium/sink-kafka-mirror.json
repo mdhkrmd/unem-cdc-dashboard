@@ -1,0 +1,20 @@
+{
+  "name": "mirror-source-a-to-sink-b",
+  "config": {
+    "connector.class": "org.apache.kafka.connect.mirror.MirrorSourceConnector",
+    "tasks.max": "1",
+    "source.cluster.alias": "source",
+    "target.cluster.alias": "sink",
+    "source.cluster.bootstrap.servers": "kafka:19092",
+    "target.cluster.bootstrap.servers": "kafka-sink:29093",
+    "topics": "sample\\.TestDatabase\\.dbo\\.orders",
+    "key.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
+    "value.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
+    "emit.heartbeats.enabled": "true",
+    "refresh.topics.enabled": "true",
+    "refresh.topics.interval.seconds": "30",
+    "sync.topic.configs.enabled": "true",
+    "sync.topic.acls.enabled": "false",
+    "replication.policy.class": "org.apache.kafka.connect.mirror.IdentityReplicationPolicy"
+  }
+}

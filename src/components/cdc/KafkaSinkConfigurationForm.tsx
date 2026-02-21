@@ -307,7 +307,7 @@ export function KafkaSinkConfigurationForm({
                   className="mt-1 bg-background font-mono text-sm"
                   value={connectIp}
                   onChange={(e) => setConnectIp(e.target.value)}
-                  placeholder="76.13.21.134"
+                  placeholder="76.13.198.32"
                 />
               </div>
               <div>

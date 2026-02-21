@@ -3,10 +3,10 @@
     "config": {
         "connector.class": "com.clickhouse.kafka.connect.ClickHouseSinkConnector",
         "tasks.max": "1",
-        "topics": "sample.TestDatabase.dbo.orders",
-        "topic2TableMap": "sample.TestDatabase.dbo.orders=orders_cdc",
+        "topics": "samplev2.TestDatabase.dbo.orders_v2",
+        "topic2TableMap": "samplev2.TestDatabase.dbo.orders_v2=orders_cdc",
         "clickhouse.table.name.format": "orders_cdc",
-        "hostname": "76.13.21.134",
+        "hostname": "76.13.198.32",
         "port": "8123",
         "ssl": "false",
         "database": "clickhouse_cdc",

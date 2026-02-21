@@ -47,7 +47,7 @@ def _kafka_connect_base_url(connect_url: Optional[str] = None) -> str:
         selected_url = connect_url.strip().rstrip("/")
     else:
         selected_url = os.getenv(
-            "KAFKA_CONNECT_URL", "http://76.13.21.134:8083"
+            "KAFKA_CONNECT_URL", "http://76.13.198.32:8083"
         ).rstrip("/")
 
     allowed_urls_raw = os.getenv("KAFKA_CONNECT_ALLOWED_URLS", "").strip()

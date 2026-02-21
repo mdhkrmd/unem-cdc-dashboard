@@ -4,7 +4,7 @@
     "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
     "tasks.max": "1",
     "topics": "orc.ORACLECDC.ORDERS",
-    "connection.url": "jdbc:postgresql://76.13.21.134:5544/citus_cdc",
+    "connection.url": "jdbc:postgresql://76.13.198.32:5544/citus_cdc",
     "connection.username": "postgres",
     "connection.password": "postgres",
     "openlineage.integration.enabled": "true",

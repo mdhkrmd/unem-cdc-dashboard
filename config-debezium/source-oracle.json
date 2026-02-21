@@ -3,7 +3,7 @@
     "config": {
         "connector.class": "io.debezium.connector.oracle.OracleConnector",
         "tasks.max": "1",
-        "database.hostname": "76.13.21.134",
+        "database.hostname": "76.13.198.32",
         "database.port": "1521",
         "database.user": "C##DBZ",
         "database.password": "StrongPass123",

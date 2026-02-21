@@ -47,6 +47,15 @@ import { type Connector } from "@/lib/mock-data";
 import { apiUrl } from "@/lib/api";
 
 const KAFKA_CONNECT_HOST_PORT_STORAGE_KEY = "kafka-connect-host-port";
+const OLD_KAFKA_CONNECT_IP = "76.13.21.134";
+const NEW_KAFKA_CONNECT_IP = "76.13.198.32";
+const DEFAULT_KAFKA_CONNECT_HOST_PORT = `${NEW_KAFKA_CONNECT_IP}:18083`;
+
+const migrateKafkaConnectHostPort = (hostPort: string) => {
+  const trimmed = hostPort.trim();
+  if (!trimmed) return DEFAULT_KAFKA_CONNECT_HOST_PORT;
+  return trimmed.replaceAll(OLD_KAFKA_CONNECT_IP, NEW_KAFKA_CONNECT_IP);
+};
 
 export function ConnectorList() {
   const [connectors, setConnectors] = useState<Connector[]>([]);
@@ -54,8 +63,17 @@ export function ConnectorList() {
   const [isAddConnectorOpen, setIsAddConnectorOpen] = useState(false);
   const [isAddSinkKafkaOpen, setIsAddSinkKafkaOpen] = useState(false);
   const [kafkaConnectHostPort, setKafkaConnectHostPort] = useState(() => {
-    if (typeof window === "undefined") return "76.13.21.134:18083";
-    return localStorage.getItem(KAFKA_CONNECT_HOST_PORT_STORAGE_KEY) || "76.13.21.134:18083";
+    if (typeof window === "undefined") return DEFAULT_KAFKA_CONNECT_HOST_PORT;
+
+    const storedHostPort = localStorage.getItem(KAFKA_CONNECT_HOST_PORT_STORAGE_KEY);
+    if (!storedHostPort) return DEFAULT_KAFKA_CONNECT_HOST_PORT;
+
+    const migratedHostPort = migrateKafkaConnectHostPort(storedHostPort);
+    if (migratedHostPort !== storedHostPort) {
+      localStorage.setItem(KAFKA_CONNECT_HOST_PORT_STORAGE_KEY, migratedHostPort);
+    }
+
+    return migratedHostPort;
   });
   const [deleteTarget, setDeleteTarget] = useState<{ name: string; connectHostPort?: string } | null>(null);
   const [controlTarget, setControlTarget] = useState<{
