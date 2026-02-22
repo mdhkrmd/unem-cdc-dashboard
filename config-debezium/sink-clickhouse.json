@@ -4,8 +4,8 @@
         "connector.class": "com.clickhouse.kafka.connect.ClickHouseSinkConnector",
         "tasks.max": "1",
         "topics": "samplev2.TestDatabase.dbo.orders_v2",
-        "topic2TableMap": "samplev2.TestDatabase.dbo.orders_v2=orders_cdc",
-        "clickhouse.table.name.format": "orders_cdc",
+        "topic2TableMap": "samplev2.TestDatabase.dbo.orders_v2=orders_cdc_final",
+        "clickhouse.table.name.format": "orders_cdc_final",
         "hostname": "76.13.198.32",
         "port": "8123",
         "ssl": "false",
@@ -28,13 +28,16 @@
         "key.converter.schemas.enable": "true",
         "value.converter": "org.apache.kafka.connect.json.JsonConverter",
         "value.converter.schemas.enable": "true",
-        "transforms": "unwrap",
+        "transforms": "unwrap,rename",
         "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
         "transforms.unwrap.drop.tombstones": "true",
         "transforms.unwrap.delete.tombstone.handling.mode": "rewrite",
         "transforms.unwrap.delete.handling.mode": "rewrite",
-        "transforms.unwrap.add.fields": "op,table,source.ts_ms",
+        "transforms.unwrap.add.fields": "op",
         "transforms.unwrap.add.fields.prefix": "",
-        "clickhouseSettings": "async_insert=1,wait_for_async_insert=1"
+        "transforms.rename.type": "org.apache.kafka.connect.transforms.ReplaceField$Value",
+        "transforms.rename.renames": "op:action_code",
+        "transforms.rename.blacklist": "__deleted",
+        "clickhouseSettings": "async_insert=0,wait_for_async_insert=0"
     }
 }

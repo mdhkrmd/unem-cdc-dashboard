@@ -33,12 +33,13 @@
         "transforms.unwrap.drop.tombstones": "true",
         "transforms.unwrap.delete.tombstone.handling.mode": "rewrite",
         "transforms.unwrap.delete.handling.mode": "rewrite",
-        "transforms.unwrap.add.fields": "op,table,source.ts_ms",
+        "transforms.unwrap.add.fields": "op",
         "transforms.unwrap.add.fields.prefix": "",
         "transforms.rename.type": "org.apache.kafka.connect.transforms.ReplaceField$Value",
-        "transforms.rename.renames": "ID:id,CUSTOMER_NAME:customer_name,PRODUCT_NAME:product_name,AMOUNT:amount,STATUS:status,CREATED_AT:created_at,UPDATED_AT:updated_at",
+        "transforms.rename.renames": "ID:id,CUSTOMER_NAME:customer_name,PRODUCT_NAME:product_name,AMOUNT:amount,STATUS:status,CREATED_AT:created_at,UPDATED_AT:updated_at,op:action_code",
+        "transforms.rename.blacklist": "__deleted",
         "transforms.cast.type": "org.apache.kafka.connect.transforms.Cast$Value",
         "transforms.cast.spec": "id:int32",
-        "clickhouseSettings": "async_insert=1,wait_for_async_insert=1"
+        "clickhouseSettings": "async_insert=0,wait_for_async_insert=0"
     }
 }

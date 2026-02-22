@@ -1,0 +1,187 @@
+Hak Akses
+---
+1) PostgreSQL (Debezium Source)
+- Runtime minimum:
+CREATE ROLE debezium WITH LOGIN PASSWORD '***' REPLICATION;
+GRANT CONNECT ON DATABASE <nama_db> TO debezium;
+GRANT USAGE ON SCHEMA public TO debezium;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO debezium;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO debezium;
+
+GRANT ALL PRIVILEGES ON DATABASE <nama_db> TO debezium;
+
+Ubah WAL Size:
+ALTER SYSTEM SET max_wal_senders = 35;
+ALTER SYSTEM SET wal_level = 'logical';
+ALTER SYSTEM SET log_statement = 'all';
+ALTER SYSTEM SET log_min_duration_statement = 0;
+ALTER SYSTEM SET max_wal_size = '5GB';
+ALTER SYSTEM SET wal_keep_size = '2GB';
+
+-- Grant privileges
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO debezium;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO debezium;
+GRANT USAGE ON SCHEMA public TO debezium;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO debezium;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO debezium;
+
+- Jika Debezium yang membuat publication:
+GRANT CREATE ON DATABASE appdb TO debezium;
+- Catatan penting:
+  - Butuh REPLICATION untuk replication slot/stream WAL.
+  - Jika publication dibuat manual oleh admin, hak CREATE bisa dihindari.
+  
+2) MySQL (Debezium Source)
+- Runtime minimum umum:
+CREATE USER 'debezium'@'%' IDENTIFIED BY '***';
+GRANT SELECT, SHOW DATABASES, REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'debezium'@'%';
+-- Grant privileges on the table
+GRANT ALL PRIVILEGES ON test_cdc_source.orders TO 'debezium'@'%';
+
+-- Create replication privileges for Debezium user (if needed)
+GRANT REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'debezium'@'%';
+
+-- Create a binlog (or replication) user, required for Debezium (if needed)
+-- This would be necessary if you want to capture changes using Debezium's CDC capabilities
+GRANT REPLICATION CLIENT ON *.* TO 'debezium'@'%';
+
+-- Flush privileges to apply changes
+FLUSH PRIVILEGES;
+
+- Catatan penting:
+  - Debezium baca binlog + SELECT saat initial snapshot.
+  
+3) MariaDB (Debezium Source)
+- Runtime minimum umum:
+CREATE USER 'debezium'@'%' IDENTIFIED BY '***';
+GRANT SELECT, SHOW DATABASES, REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'debezium'@'%';
+-- Grant privileges on the table
+GRANT ALL PRIVILEGES ON test_cdc_source.orders TO 'debezium'@'%';
+
+-- Create replication privileges for Debezium user (if needed)
+GRANT REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'debezium'@'%';
+
+-- Create a binlog (or replication) user, required for Debezium (if needed)
+-- This would be necessary if you want to capture changes using Debezium's CDC capabilities
+GRANT REPLICATION CLIENT ON *.* TO 'debezium'@'%';
+
+-- Flush privileges to apply changes
+FLUSH PRIVILEGES;
+- Catatan penting:
+  - Sama prinsipnya dengan MySQL: binlog + snapshot read.
+  
+4) SQL Server (Debezium Source)
+- Setup/admin (sekali, oleh sysadmin):
+EXEC sys.sp_cdc_enable_db;
+EXEC sys.sp_cdc_enable_table 
+  @source_schema = 'dbo',
+  @source_name   = 'orders',
+  @role_name     = 'dbz_reader';
+- Runtime akun Debezium:
+-- server-level
+GRANT VIEW SERVER STATE TO [debezium_login];
+-- database-level (di DB sumber)
+CREATE USER [debezium_user] FOR LOGIN [debezium_login];
+GRANT VIEW DATABASE STATE TO [debezium_user];
+GRANT SELECT ON SCHEMA::dbo TO [debezium_user];   -- untuk snapshot tabel sumber
+GRANT SELECT ON SCHEMA::cdc TO [debezium_user];   -- baca change tables CDC
+EXEC sp_addrolemember N'dbz_reader', N'debezium_user'; -- jika role_name dipakai
+
+-- Cek CDC Enabled
+SELECT name, is_cdc_enabled FROM sys.databases 
+WHERE name = 'TestDatabase'
+
+SELECT name, is_cdc_enabled FROM sys.databases 
+WHERE name = 'sink_mssql'
+
+select name,type,type_desc,is_tracked_by_cdc from sys.tables 
+WHERE name = 'orders_sink'
+
+-- Enable SQL Agent
+EXEC xp_servicecontrol 'QUERYSTATE', 'SQLServerAgent';
+
+SELECT servicename, status_desc FROM sys.dm_server_services 
+WHERE servicename = 'SQL Server Agent (MSSQLSERVER)';
+
+-- Cek Database dan CDC udah OK atau Belum untuk CDC
+SELECT name, is_cdc_enabled
+FROM sys.databases
+WHERE name = 'TestDatabase';
+
+SELECT s.name AS schema_name, t.name AS table_name, t.is_tracked_by_cdc
+FROM sys.tables t
+JOIN sys.schemas s ON s.schema_id = t.schema_id
+WHERE s.name = 'dbo' AND t.name = 'orders_sink';
+
+EXEC sys.sp_cdc_help_change_data_capture;
+
+- Catatan penting:
+  - Enable CDC wajib dilakukan dulu oleh akun tinggi hak akses.
+  - Runtime Debezium cukup baca CDC artifacts + tabel sumber
+  
+5) Oracle (Debezium Source, umum: LogMiner)
+- Runtime minimum praktis (LogMiner):
+CREATE USER ORACLECDC IDENTIFIED BY "YourPassword123";
+GRANT CREATE SESSION, CREATE TABLE, CREATE TRIGGER TO ORACLECDC;
+ALTER USER ORACLECDC QUOTA UNLIMITED ON USERS;
+
+--Grant akses agar user ORACLECDC bisa dipakai CDC (jalankan sebagai SYSTEM/SYS):
+-- 1) Pastikan di PDB yang benar
+ALTER SESSION SET CONTAINER = XEPDB1;
+
+-- 2) Privilege untuk schema owner + connector
+GRANT CREATE SESSION TO ORACLECDC;
+GRANT CREATE TABLE TO ORACLECDC;
+GRANT CREATE TRIGGER TO ORACLECDC;
+GRANT UNLIMITED TABLESPACE TO ORACLECDC;
+
+-- 3) Privilege CDC (LogMiner) untuk Debezium Oracle source
+GRANT SELECT_CATALOG_ROLE TO ORACLECDC;
+GRANT EXECUTE_CATALOG_ROLE TO ORACLECDC;
+GRANT LOGMINING TO ORACLECDC;
+GRANT SELECT ANY TRANSACTION TO ORACLECDC;
+GRANT FLASHBACK ANY TABLE TO ORACLECDC;
+GRANT SELECT ANY TABLE TO ORACLECDC;
+
+-- 4) Supplemental logging (wajib CDC) (Console)
+ALTER DATABASE ADD SUPPLEMENTAL LOG DATA;
+ALTER TABLE ORACLECDC.ORDERS ADD SUPPLEMENTAL LOG DATA (ALL) COLUMNS;
+
+-- Root
+-- pastikan di root
+SHOW CON_NAME; -- harus CDB$ROOT
+CREATE USER C##DBZ IDENTIFIED BY "StrongPass123";
+GRANT CREATE SESSION, SET CONTAINER, LOGMINING TO C##DBZ CONTAINER=ALL;
+GRANT SELECT_CATALOG_ROLE TO C##DBZ CONTAINER=ALL;
+GRANT EXECUTE_CATALOG_ROLE TO C##DBZ CONTAINER=ALL;
+GRANT SELECT ANY TRANSACTION TO C##DBZ CONTAINER=ALL;
+GRANT FLASHBACK ANY TABLE TO C##DBZ CONTAINER=ALL;
+GRANT SELECT ANY TABLE TO C##DBZ CONTAINER=ALL;
+-- Lalu di PDB:
+ALTER SESSION SET CONTAINER = XEPDB1;
+GRANT CREATE SESSION TO C##DBZ;
+GRANT SELECT ON ORACLECDC.ORDERS TO C##DBZ;
+
+- Catatan penting:
+  - Oracle lebih rumit dan sensitif mengenai versi/arsitektur (CDB/PDB, LogMiner).
+  - Untuk beberapa kasus, lebih baik menjalankan query access ke console nya saja
+  	- sqlplus / as sysdba
+  
+6) ClickHouse (OLAP target/sink)
+- Catatan utama:
+  - Debezium bukan source connector ClickHouse; biasanya ClickHouse adalah sink via Kafka Connect sink connector.
+- Jika ClickHouse sebagai target ingest:
+CREATE USER debezium_sink IDENTIFIED WITH sha256_password BY '***';
+GRANT INSERT ON analytics.* TO debezium_sink;
+GRANT CREATE TABLE, ALTER TABLE, DROP TABLE ON analytics.* TO debezium_sink; -- jika auto-create/evolve aktif
+GRANT SELECT ON analytics.* TO debezium_sink; -- opsional, untuk validasi/cek
+- Jika hanya ambil data dari ClickHouse (read-only OLAP):
+GRANT SELECT ON analytics.* TO analyst_ro;
+
+-- Atau
+CREATE USER IF NOT EXISTS cdc_user IDENTIFIED WITH plaintext_password BY 'strong_password';
+-- Izin ke database + table
+GRANT SELECT, INSERT, UPDATE, DELETE ON clickhouse_cdc.orders TO cdc_user;
+GRANT SELECT, INSERT, UPDATE, DELETE ON clickhouse_cdc.orders_cdc TO cdc_user;
+GRANT SHOW TABLES, CREATE TABLE ON clickhouse_cdc.* TO cdc_user;
+SHOW GRANTS FOR cdc_user;

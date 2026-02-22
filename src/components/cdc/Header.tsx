@@ -52,6 +52,19 @@ export function Header() {
           >
             Data Lineage
           </NavLink>
+          <NavLink
+            to="/documentation"
+            className={({ isActive }) =>
+              cn(
+                "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                isActive
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+              )
+            }
+          >
+            Documentation
+          </NavLink>
         </nav>
         <Button
           variant="outline"
