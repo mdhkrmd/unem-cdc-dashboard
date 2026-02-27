@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/tooltip";
 import { ConfigurationForm } from "./ConfigurationForm";
 import { KafkaSinkConfigurationForm } from "./KafkaSinkConfigurationForm";
+import { FlattenTopicConfigurationForm } from "./FlattenTopicConfigurationForm";
 import { DatabaseTypeLabel } from "./DatabaseTypeIcon";
 import { type Connector } from "@/lib/mock-data";
 import { apiUrl } from "@/lib/api";
@@ -762,6 +763,13 @@ export function ConnectorList() {
           </TableBody>
         </Table>
       </div>
+
+      <FlattenTopicConfigurationForm
+        connectors={connectors}
+        onSuccess={() => {
+          fetchConnectors();
+        }}
+      />
 
       <div className="mt-8">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">

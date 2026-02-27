@@ -8,8 +8,8 @@
     "database.user": "dbuser",
     "database.password": "dbpassword",
     "topic.prefix": "dbz",
-    "database.include.list": "test_cdc_source",
-    "table.include.list": "test_cdc_source.orders",
+    "database.include.list": "cdc_source",
+    "table.include.list": "cdc_source.orders",
     "snapshot.mode": "initial",
     "openlineage.integration.enabled": "true",
     "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
@@ -23,7 +23,7 @@
     "transforms.unwrap.drop.tombstones": "false",
     "transforms.unwrap.delete.handling.mode": "rewrite",
     "schema.history.internal.kafka.bootstrap.servers": "kafka:9093",
-    "schema.history.internal.kafka.topic": "schema-changes.test_cdc_source",
+    "schema.history.internal.kafka.topic": "schema-changes.cdc_source",
     "database.server.id": "184054"
   }
 }
