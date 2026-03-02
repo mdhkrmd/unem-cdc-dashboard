@@ -18,7 +18,7 @@
     "delete.enabled": "true",
     "primary.key.mode": "record_key",
     "primary.key.fields": "id",
-    "schema.evolution": "none",
+    "schema.evolution": "basic",
     "table.name.format": "orders_add_column",
     "batch.size": "3000"
   }

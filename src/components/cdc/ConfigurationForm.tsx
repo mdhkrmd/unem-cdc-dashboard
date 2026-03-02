@@ -69,6 +69,11 @@ const snapshotModeOptions = [
   { label: "never", value: "never" },
 ];
 
+const schemaEvolutionOptions = [
+  { label: "basic", value: "basic" },
+  { label: "none", value: "none" },
+];
+
 const sharedSourceCoreFields: FieldDefinition[] = [
   { key: "name", label: "Nama Connector", required: true, helperText: "Harus unik." },
   { key: "connector.class", label: "Jenis Connector", required: true },
@@ -96,7 +101,14 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       "snapshot.mode": "initial",
       "snapshot.include.collection.list": "public.orders",
       "snapshot.fetch.size": "20000",
-      transforms: "unwrap",
+      "openlineage.integration.enabled": "true",
+      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
+      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
+      "openlineage.integration.job.description": "PostgreSQL CDC source connector",
+      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
+      "openlineage.integration.job.owners": "Data Platform=maintainer",
+      transforms: "openlineage,unwrap",
+      "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
       "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
       "transforms.unwrap.drop.tombstones": "false",
       "transforms.unwrap.delete.handling.mode": "rewrite",
@@ -129,7 +141,14 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       { key: "snapshot.fetch.size", label: "Snapshot Fetch Size", required: true },
     ],
     optionalFields: [
+      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
+      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
+      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
+      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
+      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
+      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
       { key: "transforms", label: "Transforms", required: false },
+      { key: "transforms.openlineage.type", label: "Transforms OpenLineage Type", required: false },
       { key: "transforms.unwrap.type", label: "Transforms Unwrap Type", required: false },
       {
         key: "transforms.unwrap.drop.tombstones",
@@ -175,7 +194,14 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       "snapshot.mode": "initial",
       "schema.history.internal.kafka.bootstrap.servers": "kafka:19092",
       "schema.history.internal.kafka.topic": "schema-changes.test_cdc_source",
-      transforms: "unwrap",
+      "openlineage.integration.enabled": "true",
+      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
+      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
+      "openlineage.integration.job.description": "MySQL CDC source connector",
+      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
+      "openlineage.integration.job.owners": "Data Platform=maintainer",
+      transforms: "openlineage,unwrap",
+      "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
       "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
       "transforms.unwrap.drop.tombstones": "false",
       "transforms.unwrap.delete.handling.mode": "rewrite",
@@ -204,7 +230,14 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       },
     ],
     optionalFields: [
+      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
+      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
+      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
+      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
+      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
+      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
       { key: "transforms", label: "Transforms", required: false },
+      { key: "transforms.openlineage.type", label: "Transforms OpenLineage Type", required: false },
       { key: "transforms.unwrap.type", label: "Transforms Unwrap Type", required: false },
       {
         key: "transforms.unwrap.drop.tombstones",
@@ -310,7 +343,14 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       "snapshot.isolation.mode": "read_committed",
       "snapshot.mode": "initial",
       "tasks.max": "1",
-      transforms: "unwrap",
+      "openlineage.integration.enabled": "true",
+      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
+      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
+      "openlineage.integration.job.description": "SQL Server CDC source connector",
+      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
+      "openlineage.integration.job.owners": "Data Platform=maintainer",
+      transforms: "openlineage,unwrap",
+      "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
       "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
       "transforms.unwrap.drop.tombstones": "false",
       "transforms.unwrap.delete.handling.mode": "rewrite",
@@ -348,7 +388,14 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
     ],
     optionalFields: [
       { key: "tasks.max", label: "Jumlah Tasks Maksimal", required: false },
+      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
+      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
+      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
+      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
+      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
+      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
       { key: "transforms", label: "Transforms", required: false },
+      { key: "transforms.openlineage.type", label: "Transforms OpenLineage Type", required: false },
       { key: "transforms.unwrap.type", label: "Transforms Unwrap Type", required: false },
       {
         key: "transforms.unwrap.drop.tombstones",
@@ -476,7 +523,13 @@ const sharedSinkEssentialFields: FieldDefinition[] = [
   { key: "delete.enabled", label: "Delete Enabled", required: true },
   { key: "primary.key.mode", label: "Primary Key Mode", required: true },
   { key: "primary.key.fields", label: "Primary Key Fields", required: true },
-  { key: "schema.evolution", label: "Schema Evolution", required: true },
+  {
+    key: "schema.evolution",
+    label: "Schema Evolution",
+    required: true,
+    type: "select",
+    options: schemaEvolutionOptions,
+  },
   { key: "table.name.format", label: "Table Name Format", required: true },
 ];
 
@@ -754,6 +807,7 @@ const sourceConditionalRequired: Record<SourceDbType, { trigger: string; fields:
     {
       trigger: "transforms",
       fields: [
+        "transforms.openlineage.type",
         "transforms.unwrap.type",
         "transforms.unwrap.drop.tombstones",
         "transforms.unwrap.delete.handling.mode",
@@ -768,6 +822,7 @@ const sourceConditionalRequired: Record<SourceDbType, { trigger: string; fields:
     {
       trigger: "transforms",
       fields: [
+        "transforms.openlineage.type",
         "transforms.unwrap.type",
         "transforms.unwrap.drop.tombstones",
         "transforms.unwrap.delete.handling.mode",
@@ -778,6 +833,7 @@ const sourceConditionalRequired: Record<SourceDbType, { trigger: string; fields:
     {
       trigger: "transforms",
       fields: [
+        "transforms.openlineage.type",
         "transforms.unwrap.type",
         "transforms.unwrap.drop.tombstones",
         "transforms.unwrap.delete.handling.mode",
@@ -788,6 +844,7 @@ const sourceConditionalRequired: Record<SourceDbType, { trigger: string; fields:
     {
       trigger: "transforms",
       fields: [
+        "transforms.openlineage.type",
         "transforms.unwrap.type",
         "transforms.unwrap.drop.tombstones",
         "transforms.unwrap.delete.handling.mode",
@@ -798,6 +855,7 @@ const sourceConditionalRequired: Record<SourceDbType, { trigger: string; fields:
     {
       trigger: "transforms",
       fields: [
+        "transforms.openlineage.type",
         "transforms.unwrap.type",
         "transforms.unwrap.drop.tombstones",
         "transforms.unwrap.delete.handling.mode",
@@ -895,7 +953,11 @@ export function ConfigurationForm({
       const previousValue = previousConfig?.[key];
       const initialValue = initialValues?.[key];
       const defaultValue = schema.defaults[key] ?? "";
-      acc[key] = previousValue ?? initialValue ?? defaultValue;
+      if (mode === "edit") {
+        acc[key] = previousValue ?? initialValue ?? "";
+      } else {
+        acc[key] = previousValue ?? "";
+      }
       return acc;
     }, {});
   };
@@ -1001,7 +1063,22 @@ export function ConfigurationForm({
         const triggerValue = (config[rule.trigger] || "").trim();
         if (!triggerValue) continue;
 
-        const missingDep = rule.fields.find((key) => !(config[key] || "").trim());
+        const transformList = triggerValue
+          .split(",")
+          .map((item) => item.trim().toLowerCase())
+          .filter(Boolean);
+
+        const requiredDepFields = rule.fields.filter((key) => {
+          if (key === "transforms.openlineage.type") {
+            return transformList.includes("openlineage");
+          }
+          if (key.startsWith("transforms.unwrap.")) {
+            return transformList.includes("unwrap");
+          }
+          return true;
+        });
+
+        const missingDep = requiredDepFields.find((key) => !(config[key] || "").trim());
         if (missingDep) {
           toast.error(`Field terkait ${rule.trigger} wajib diisi: ${missingDep}`);
           return;

@@ -7,7 +7,7 @@
     "target.cluster.alias": "sink",
     "source.cluster.bootstrap.servers": "kafka:19092",
     "target.cluster.bootstrap.servers": "kafka-sink:29093",
-    "topics": "sample\\.TestDatabase\\.dbo\\.orders",
+    "topics": "dbzflat\\.cdc_source\\.orders",
     "key.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
     "value.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
     "emit.heartbeats.enabled": "true",
