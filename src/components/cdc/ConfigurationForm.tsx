@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/collapsible";
 import { toast } from "sonner";
 import { DatabaseTypeLabel } from "./DatabaseTypeIcon";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface ConfigurationFormProps {
   side: "source" | "sink";
@@ -35,6 +36,7 @@ interface FieldDefinition {
   type?: "text" | "password" | "select";
   options?: { label: string; value: string }[];
   helperText?: string;
+  hoverDoc?: string;
 }
 
 type DbType = "postgres" | "mysql" | "mssql" | "mariadb" | "oracle" | "clickhouse";
@@ -73,6 +75,92 @@ const schemaEvolutionOptions = [
   { label: "basic", value: "basic" },
   { label: "none", value: "none" },
 ];
+
+const fieldHoverDocs: Record<string, string> = {
+  name: "Nama unik connector di Kafka Connect. Gunakan naming konsisten agar mudah monitoring dan troubleshooting.",
+  "connector.class": "Kelas plugin connector yang dijalankan Kafka Connect. Pilih sesuai source/sink engine yang digunakan.",
+  "tasks.max": "Jumlah task paralel connector. Mulai dari 1 lalu naikkan bertahap sesuai kapasitas worker dan throughput.",
+  "database.hostname": "Hostname atau IP database source/sink yang akan diakses connector.",
+  "database.port": "Port service database sesuai engine dan environment.",
+  "database.user": "Username database untuk koneksi connector. Gunakan akun khusus CDC/non-aplikasi.",
+  "database.password": "Password akun database connector. Simpan aman dan rotasi sesuai kebijakan keamanan.",
+  "database.dbname": "Nama database utama (contoh PostgreSQL CDB) yang menjadi konteks koneksi.",
+  "database.pdb.name": "Nama PDB Oracle bila menggunakan arsitektur CDB/PDB.",
+  "database.names": "Daftar database SQL Server yang dipantau connector.",
+  "database.include.list": "Daftar database yang diikutkan CDC. Database di luar list akan diabaikan.",
+  "schema.include.list": "Daftar schema yang diikutkan CDC agar scope capture lebih terkontrol.",
+  "topic.prefix": "Prefix topic output Debezium agar namespace topic lebih terstruktur.",
+  "snapshot.mode": "Menentukan perilaku snapshot awal: initial = snapshot lalu lanjut CDC, initial_only = snapshot saja, never = hanya perubahan baru.",
+  "snapshot.fetch.size": "Ukuran batch pengambilan data saat snapshot awal. Nilai lebih besar bisa lebih cepat namun lebih berat.",
+  "snapshot.include.collection.list": "Tabel yang diikutkan saat snapshot, biasanya subset dari tabel pada include list.",
+  "snapshot.isolation.mode": "Level isolasi transaksi saat snapshot (contoh: read_committed) untuk menjaga konsistensi baca data awal.",
+  "schema.evolution": "Mengatur apakah sink boleh menyesuaikan kolom saat schema source berubah. basic lebih fleksibel, none sepenuhnya manual.",
+  "primary.key.fields": "Isi dengan nama kolom primary key persis seperti yang terbaca di event CDC. Untuk Oracle, sering perlu uppercase seperti ID.",
+  "primary.key.mode": "Strategi pengambilan primary key oleh sink (misalnya record_key) saat melakukan upsert/delete.",
+  "insert.mode": "Mode tulis sink (misalnya upsert/insert) untuk menentukan perilaku saat key sudah ada.",
+  "delete.enabled": "Jika true, event delete dari CDC akan diterapkan ke sink.",
+  "table.name.format": "Format nama tabel tujuan sink. Dapat berupa nama tetap atau pola tertentu.",
+  "table.include.list": "Daftar tabel yang diikutkan ke CDC. Gunakan format sesuai engine, misalnya schema.table atau database.schema.table.",
+  topics: "Topik Kafka sumber data connector. Pastikan topic sesuai output source connector atau topic hasil routing yang dipakai.",
+  topic2TableMap: "Khusus ClickHouse sink: memetakan nama topic Kafka ke nama tabel tujuan.",
+  "clickhouse.table.name.format": "Nama tabel target pada ClickHouse sink bila tidak menggunakan mapping dinamis.",
+  "connection.url": "JDBC URL menuju database sink. Pastikan host, port, database, dan parameter koneksi valid.",
+  "connection.username": "Username sink database untuk operasi write.",
+  "connection.password": "Password sink database untuk operasi write.",
+  "connection.driver": "Class JDBC driver yang digunakan sink untuk koneksi ke database target.",
+  "hibernate.dialect": "Dialect SQL untuk engine sink agar generated SQL sesuai kemampuan database target.",
+  "database.history.kafka.bootstrap.servers": "Broker Kafka untuk menyimpan schema history (legacy setting pada beberapa connector).",
+  "database.history.kafka.topic": "Topic Kafka penyimpan schema history (legacy setting).",
+  "schema.history.internal.kafka.bootstrap.servers": "Broker Kafka untuk internal schema history Debezium.",
+  "schema.history.internal.kafka.topic": "Topic Kafka untuk internal schema history Debezium.",
+  "schema.history.internal.consumer.bootstrap.servers": "Bootstrap servers khusus internal consumer schema history.",
+  "schema.history.internal.producer.bootstrap.servers": "Bootstrap servers khusus internal producer schema history.",
+  "database.server.id": "ID unik server MySQL/MariaDB untuk CDC. Jangan bentrok dengan replika lain.",
+  "include.schema.changes": "Jika true, perubahan schema source ikut dipublikasikan sebagai event.",
+  "database.encrypt": "Pengaturan enkripsi koneksi SQL Server. Sesuaikan dengan TLS environment.",
+  transforms: "Daftar SMT (Single Message Transform) yang dipakai, dipisah koma sesuai urutan eksekusi.",
+  "transforms.openlineage.type": "Tipe transform OpenLineage untuk enrich metadata lineage.",
+  "transforms.unwrap.type": "Transform untuk meratakan envelope Debezium menjadi payload row-level.",
+  "transforms.unwrap.drop.tombstones": "Mengatur apakah tombstone message dibuang atau diteruskan.",
+  "transforms.unwrap.delete.handling.mode": "Cara menangani event delete saat unwrap (misalnya rewrite).",
+  "transforms.unwrap.delete.tombstone.handling.mode": "Cara khusus menangani delete tombstone pada beberapa sink connector.",
+  "transforms.unwrap.add.fields": "Menambahkan field metadata Debezium (misal op, table, ts_ms) ke payload akhir.",
+  "transforms.unwrap.add.fields.prefix": "Prefix untuk field metadata tambahan hasil unwrap.",
+  "openlineage.integration.enabled": "Aktif/nonaktif integrasi OpenLineage pada connector.",
+  "openlineage.integration.config.file.path": "Path file konfigurasi OpenLineage di dalam container Connect.",
+  "openlineage.integration.job.namespace": "Namespace job lineage agar grouping lineage antar connector rapi.",
+  "openlineage.integration.job.description": "Deskripsi job lineage untuk konteks observabilitas.",
+  "openlineage.integration.job.tags": "Tag lineage dalam format key=value, dipisah koma.",
+  "openlineage.integration.job.owners": "Pemilik job lineage untuk ownership data product.",
+  "openlineage.integration.dataset.kafka.bootstrap.servers": "Broker Kafka yang dipakai OpenLineage saat resolve dataset metadata.",
+  "decimal.handling.mode": "Strategi konversi decimal dari source ke format event/sink.",
+  "producer.override.compression.type": "Kompresi producer connector saat publish event ke Kafka.",
+  "publication.name": "Nama publication PostgreSQL untuk logical decoding.",
+  "publication.autocreate.mode": "Perilaku auto-create publication PostgreSQL oleh connector.",
+  "slot.name": "Nama replication slot PostgreSQL untuk stream WAL.",
+  "plugin.name": "Plugin logical decoding PostgreSQL (umumnya pgoutput).",
+  "incremental.snapshot.chunk.size": "Ukuran chunk untuk incremental snapshot agar lebih aman untuk tabel besar.",
+  "max.batch.size": "Batas jumlah record per batch proses connector.",
+  "max.queue.size": "Batas antrean internal record sebelum diproses worker.",
+  hostname: "Hostname ClickHouse target untuk sink connector.",
+  port: "Port HTTP ClickHouse target (umumnya 8123).",
+  ssl: "Aktifkan SSL jika endpoint ClickHouse menggunakan HTTPS/TLS.",
+  database: "Nama database ClickHouse tujuan penulisan.",
+  username: "Username ClickHouse untuk sink connector.",
+  password: "Password ClickHouse untuk sink connector.",
+  exactlyOnce: "Mode jaminan exactly-once bila didukung skenario dan engine connector.",
+  "errors.retry.timeout": "Durasi retry ketika sink mengalami error sebelum dianggap gagal permanen.",
+  "consumer.override.auto.offset.reset": "Perilaku offset consumer saat offset belum tersedia (earliest/latest).",
+  "consumer.override.max.poll.records": "Jumlah maksimum record yang diambil consumer setiap poll.",
+  ignorePartitionsWhenBatching: "Jika true, batching sink tidak dibatasi partisi agar throughput bisa meningkat.",
+  "key.converter": "Converter untuk format key message Kafka.",
+  "key.converter.schemas.enable": "Aktifkan/ nonaktifkan metadata schema pada converter key.",
+  "value.converter": "Converter untuk format value message Kafka.",
+  "value.converter.schemas.enable": "Aktifkan/ nonaktifkan metadata schema pada converter value.",
+  clickhouseSettings: "Parameter tambahan ClickHouse connector (contoh async_insert) dalam format key=value dipisah koma.",
+  "source.cluster.bootstrap.servers": "Alamat broker Kafka source yang akan dibaca MirrorSourceConnector.",
+  "target.cluster.bootstrap.servers": "Alamat broker Kafka target/another Kafka yang akan menerima replika topic.",
+};
 
 const sharedSourceCoreFields: FieldDefinition[] = [
   { key: "name", label: "Nama Connector", required: true, helperText: "Harus unik." },
@@ -667,7 +755,7 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       "insert.mode": "upsert",
       "delete.enabled": "true",
       "primary.key.mode": "record_key",
-      "primary.key.fields": "id",
+      "primary.key.fields": "ID",
       "schema.evolution": "basic",
       "table.name.format": "ORACLECDC.ORDERS",
       "batch.size": "3000",
@@ -1009,13 +1097,31 @@ export function ConfigurationForm({
   const renderField = (field: FieldDefinition) => {
     const value = config[field.key] ?? "";
     const placeholder = defaults[field.key] || `Enter ${field.key}`;
+    const hoverDoc =
+      field.hoverDoc ||
+      fieldHoverDocs[field.key] ||
+      `Parameter konfigurasi ${isSource ? "source" : "sink"} untuk field ${field.key}.`;
 
     return (
       <div key={field.key}>
-        <Label className="text-xs font-medium text-muted-foreground font-mono">
-          {field.label}
-          {field.required ? " *" : ""}
-        </Label>
+        {hoverDoc ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Label className="text-xs font-medium text-muted-foreground font-mono decoration-dotted underline-offset-4 hover:underline">
+                {field.label}
+                {field.required ? " *" : ""}
+              </Label>
+            </TooltipTrigger>
+            <TooltipContent side="top" align="start" className="max-w-xs text-xs leading-5">
+              {hoverDoc}
+            </TooltipContent>
+          </Tooltip>
+        ) : (
+          <Label className="text-xs font-medium text-muted-foreground font-mono">
+            {field.label}
+            {field.required ? " *" : ""}
+          </Label>
+        )}
         {field.type === "select" ? (
           <Select value={value} onValueChange={(newValue) => handleChange(field.key, newValue)}>
             <SelectTrigger className="mt-1 bg-background font-mono text-sm">
@@ -1181,7 +1287,16 @@ export function ConfigurationForm({
       <ScrollArea className="h-[420px] pr-3">
         <div className="space-y-3">
           <div>
-            <Label className="text-xs font-medium text-muted-foreground">Tipe Database</Label>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Label className="text-xs font-medium text-muted-foreground decoration-dotted underline-offset-4 hover:underline">
+                  Tipe Database
+                </Label>
+              </TooltipTrigger>
+              <TooltipContent side="top" align="start" className="max-w-xs text-xs leading-5">
+                Menentukan template field dan default konfigurasi connector sesuai engine database.
+              </TooltipContent>
+            </Tooltip>
             <Select value={selectedDbType} onValueChange={handleDbTypeChange}>
               <SelectTrigger className="mt-1 bg-background">
                 <SelectValue placeholder="Pilih tipe database" />

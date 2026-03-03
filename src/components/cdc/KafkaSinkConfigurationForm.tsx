@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, Send, Settings } from "lucide-react";
+import { ChevronDown, Settings, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,6 +11,7 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { apiUrl } from "@/lib/api";
 import { toast } from "sonner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface KafkaSinkConfigurationFormProps {
   connectHostPort: string;
@@ -27,6 +28,25 @@ interface FieldDefinition {
   required: boolean;
   type?: "text" | "password";
 }
+
+const kafkaSinkFieldHoverDocs: Record<string, string> = {
+  name: "Nama unik connector mirror agar mudah dibedakan antar environment.",
+  "connector.class": "Gunakan MirrorSourceConnector untuk mereplikasi topic dari source Kafka ke another Kafka.",
+  "tasks.max": "Jumlah task paralel connector mirror. Umumnya dimulai dari 1.",
+  "source.cluster.alias": "Alias logical untuk cluster source (dipakai di konfigurasi internal mirror).",
+  "target.cluster.alias": "Alias logical untuk cluster target (dipakai di konfigurasi internal mirror).",
+  "source.cluster.bootstrap.servers": "Alamat broker Kafka sumber yang akan dibaca connector.",
+  "target.cluster.bootstrap.servers": "Alamat broker Kafka target tempat topic hasil replikasi dikirim.",
+  topics: "Daftar topic yang akan direplikasi. Bisa regex escaped jika diperlukan.",
+  "key.converter": "Converter untuk key message Kafka pada connector mirror.",
+  "value.converter": "Converter untuk value message Kafka pada connector mirror.",
+  "emit.heartbeats.enabled": "Jika true, connector mengirim heartbeat untuk menjaga metadata sinkron.",
+  "refresh.topics.enabled": "Jika true, connector akan refresh daftar topic secara berkala.",
+  "refresh.topics.interval.seconds": "Interval detik untuk refresh daftar topic mirror.",
+  "sync.topic.configs.enabled": "Jika true, konfigurasi topic source akan disinkronkan ke target.",
+  "sync.topic.acls.enabled": "Jika true, ACL topic ikut disinkronkan (jika didukung environment).",
+  "replication.policy.class": "IdentityReplicationPolicy menjaga nama topic tetap sama di cluster target.",
+};
 
 const essentialFields: FieldDefinition[] = [
   { key: "name", label: "Nama Connector", required: true },
@@ -165,13 +185,21 @@ export function KafkaSinkConfigurationForm({
   const renderField = (field: FieldDefinition) => {
     const value = config[field.key] ?? "";
     const placeholder = defaultConfig[field.key] || `Enter ${field.key}`;
+    const hoverDoc = kafkaSinkFieldHoverDocs[field.key] || `Parameter mirror Kafka untuk field ${field.key}.`;
 
     return (
       <div key={field.key}>
-        <Label className="text-xs font-medium text-muted-foreground font-mono">
-          {field.label}
-          {field.required ? " *" : ""}
-        </Label>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Label className="text-xs font-medium text-muted-foreground font-mono decoration-dotted underline-offset-4 hover:underline">
+              {field.label}
+              {field.required ? " *" : ""}
+            </Label>
+          </TooltipTrigger>
+          <TooltipContent side="top" align="start" className="max-w-xs text-xs leading-5">
+            {hoverDoc}
+          </TooltipContent>
+        </Tooltip>
         <Input
           type={field.type ?? "text"}
           className="mt-1 bg-background font-mono text-sm"
@@ -299,9 +327,16 @@ export function KafkaSinkConfigurationForm({
           {mode === "add" ? (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div>
-                <Label className="text-xs font-medium text-muted-foreground font-mono">
-                  IP Kafka Connect *
-                </Label>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Label className="text-xs font-medium text-muted-foreground font-mono decoration-dotted underline-offset-4 hover:underline">
+                      IP Kafka Connect *
+                    </Label>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" align="start" className="max-w-xs text-xs leading-5">
+                    Endpoint host Kafka Connect yang menjalankan MirrorSourceConnector.
+                  </TooltipContent>
+                </Tooltip>
                 <Input
                   type="text"
                   className="mt-1 bg-background font-mono text-sm"
@@ -311,9 +346,16 @@ export function KafkaSinkConfigurationForm({
                 />
               </div>
               <div>
-                <Label className="text-xs font-medium text-muted-foreground font-mono">
-                  Port Kafka Connect *
-                </Label>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Label className="text-xs font-medium text-muted-foreground font-mono decoration-dotted underline-offset-4 hover:underline">
+                      Port Kafka Connect *
+                    </Label>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" align="start" className="max-w-xs text-xs leading-5">
+                    Port REST Kafka Connect (contoh umum: 8083 atau 18083).
+                  </TooltipContent>
+                </Tooltip>
                 <Input
                   type="text"
                   className="mt-1 bg-background font-mono text-sm"
