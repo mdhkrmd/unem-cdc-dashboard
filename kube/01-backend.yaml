@@ -22,7 +22,7 @@ spec:
             - name: KAFKA_CONNECT_URL
               value: http://kconnect.cdc-engine-lineage.svc.cluster.local:8083
             - name: KAFKA_CONNECT_ALLOWED_URLS
-              value: http://kconnect.cdc-engine-lineage.svc.cluster.local:8083
+              value: http://kconnect.cdc-engine-lineage.svc.cluster.local:8083,http://76.13.198.32:18083,http://76.13.198.32:28083
             - name: CORS_ALLOWED_ORIGINS
               value: http://indogreet-web.76.13.198.32.nip.io
 ---
