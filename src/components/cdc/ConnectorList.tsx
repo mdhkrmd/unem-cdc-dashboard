@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from "react";
-import { Plus, Pencil, Trash2, Play, Pause, AlertCircle, Copy, RotateCcw } from "lucide-react";
+import { useState, useEffect, useRef, useMemo } from "react";
+import { Plus, Pencil, Trash2, Play, Pause, AlertCircle, Copy, RotateCcw, FilterX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -40,6 +40,13 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ConfigurationForm } from "./ConfigurationForm";
 import { KafkaSinkConfigurationForm } from "./KafkaSinkConfigurationForm";
 import { FlattenTopicConfigurationForm } from "./FlattenTopicConfigurationForm";
@@ -48,6 +55,7 @@ import { type Connector } from "@/lib/mock-data";
 import { apiUrl } from "@/lib/api";
 
 const KAFKA_CONNECT_HOST_PORT_STORAGE_KEY = "kafka-connect-host-port";
+const KAFKA_CONNECT_HOST_PORTS_STORAGE_KEY = "kafka-connect-host-ports";
 const OLD_KAFKA_CONNECT_IP = "76.13.21.134";
 const NEW_KAFKA_CONNECT_IP = "76.13.198.32";
 const DEFAULT_KAFKA_CONNECT_HOST_PORT = `${NEW_KAFKA_CONNECT_IP}:18083`;
@@ -76,6 +84,35 @@ export function ConnectorList() {
 
     return migratedHostPort;
   });
+  const [kafkaConnectHostPorts, setKafkaConnectHostPorts] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [DEFAULT_KAFKA_CONNECT_HOST_PORT];
+
+    const storedHostPorts = localStorage.getItem(KAFKA_CONNECT_HOST_PORTS_STORAGE_KEY);
+    if (!storedHostPorts) {
+      return Array.from(new Set([DEFAULT_KAFKA_CONNECT_HOST_PORT, kafkaConnectHostPort]));
+    }
+
+    try {
+      const parsed = JSON.parse(storedHostPorts);
+      if (!Array.isArray(parsed)) return [kafkaConnectHostPort];
+
+      const cleaned = parsed
+        .map((value) => migrateKafkaConnectHostPort(`${value}`))
+        .map((value) => value.trim())
+        .filter(Boolean);
+
+      const unique = Array.from(
+        new Set([DEFAULT_KAFKA_CONNECT_HOST_PORT, kafkaConnectHostPort, ...cleaned])
+      );
+      return unique.length > 0 ? unique : [kafkaConnectHostPort];
+    } catch {
+      return Array.from(new Set([DEFAULT_KAFKA_CONNECT_HOST_PORT, kafkaConnectHostPort]));
+    }
+  });
+  const [connectorStatusFilter, setConnectorStatusFilter] = useState<string>("all");
+  const [connectorDbTypeFilter, setConnectorDbTypeFilter] = useState<string>("all");
+  const [connectorTypeFilter, setConnectorTypeFilter] = useState<string>("all");
+  const [kafkaEndpointFilter, setKafkaEndpointFilter] = useState<string>("all");
   const [deleteTarget, setDeleteTarget] = useState<{ name: string; connectHostPort?: string } | null>(null);
   const [controlTarget, setControlTarget] = useState<{
     connector: Connector;
@@ -116,6 +153,28 @@ export function ConnectorList() {
     connector.dbType.toLowerCase() === "kafka" ||
     (connector.connectorClass || "").toLowerCase().includes("mirror");
 
+  const normalizeHostPort = (hostPort: string) => {
+    const connectUrl = normalizeConnectUrl(hostPort);
+    if (!connectUrl) return "";
+
+    try {
+      return new URL(connectUrl).host;
+    } catch {
+      return hostPort.replace(/^https?:\/\//, "").replace(/\/$/, "").trim();
+    }
+  };
+
+  const mergeHostPorts = (...hostPortGroups: string[][]) =>
+    Array.from(
+      new Set(
+        hostPortGroups
+          .flat()
+          .map((value) => migrateKafkaConnectHostPort(`${value}`))
+          .map(normalizeHostPort)
+          .filter(Boolean)
+      )
+    );
+
   const fetchConnectors = async () => {
     try {
       const response = await fetch(apiUrl("/connectors"));
@@ -128,38 +187,88 @@ export function ConnectorList() {
     }
   };
 
-  const fetchKafkaConnectors = async (hostPort = kafkaConnectHostPort) => {
-    const connectUrl = normalizeConnectUrl(hostPort);
-    if (!connectUrl) {
+  const fetchKafkaConnectors = async (hostPortInput?: string | string[]) => {
+    const hostPorts = mergeHostPorts(
+      kafkaConnectHostPorts,
+      typeof hostPortInput === "string"
+        ? [hostPortInput]
+        : Array.isArray(hostPortInput)
+          ? hostPortInput
+          : []
+    );
+
+    if (hostPorts.length === 0) {
       setKafkaConnectors([]);
       return;
     }
 
-    try {
-      const response = await fetch(connectorApiUrl("/connectors", hostPort));
-      if (!response.ok) throw new Error("Failed to fetch connectors");
-      const data = await response.json();
-      setKafkaConnectors(data.filter((item: Connector) => isKafkaSinkConnector(item)));
-    } catch (error) {
-      console.error("Error fetching kafka connectors:", error);
+    const fetchResults = await Promise.allSettled(
+      hostPorts.map(async (hostPort) => {
+        const response = await fetch(connectorApiUrl("/connectors", hostPort));
+        if (!response.ok) throw new Error(`Failed to fetch connectors from ${hostPort}`);
+
+        const data = (await response.json()) as Connector[];
+        return data
+          .filter((item) => isKafkaSinkConnector(item))
+          .map((item) => ({
+            ...item,
+            connectHostPort: item.connectHostPort || hostPort,
+          }));
+      })
+    );
+
+    const successfulConnectors = fetchResults
+      .filter((result): result is PromiseFulfilledResult<Connector[]> => result.status === "fulfilled")
+      .flatMap((result) => result.value);
+
+    const failedFetches = fetchResults.filter((result) => result.status === "rejected");
+
+    if (failedFetches.length > 0 && successfulConnectors.length === 0) {
+      console.error("Error fetching kafka connectors:", failedFetches);
       setKafkaConnectors([]);
       toast.error("Gagal mengambil data sink Kafka dari backend");
+      return;
     }
+
+    setKafkaConnectors(
+      successfulConnectors.sort((a, b) => {
+        const hostA = a.connectHostPort || "";
+        const hostB = b.connectHostPort || "";
+        if (hostA !== hostB) return hostA.localeCompare(hostB);
+        return a.name.localeCompare(b.name);
+      })
+    );
   };
 
   useEffect(() => {
     localStorage.setItem(KAFKA_CONNECT_HOST_PORT_STORAGE_KEY, kafkaConnectHostPort);
+    const normalizedHostPort = normalizeHostPort(kafkaConnectHostPort);
+    if (!normalizedHostPort) return;
 
+    setKafkaConnectHostPorts((prev) => {
+      const merged = mergeHostPorts(prev, [DEFAULT_KAFKA_CONNECT_HOST_PORT, normalizedHostPort]);
+      if (merged.length === prev.length && merged.every((value, index) => value === prev[index])) {
+        return prev;
+      }
+      return merged;
+    });
+  }, [kafkaConnectHostPort]);
+
+  useEffect(() => {
+    localStorage.setItem(KAFKA_CONNECT_HOST_PORTS_STORAGE_KEY, JSON.stringify(kafkaConnectHostPorts));
+  }, [kafkaConnectHostPorts]);
+
+  useEffect(() => {
     fetchConnectors();
-    fetchKafkaConnectors(kafkaConnectHostPort);
+    fetchKafkaConnectors();
 
     const interval = setInterval(() => {
       fetchConnectors();
-      fetchKafkaConnectors(kafkaConnectHostPort);
+      fetchKafkaConnectors();
     }, 5000);
 
     return () => clearInterval(interval);
-  }, [kafkaConnectHostPort]);
+  }, [kafkaConnectHostPorts]);
 
   useEffect(() => {
     setIsSecureContext(window.isSecureContext);
@@ -172,6 +281,56 @@ export function ConnectorList() {
       }
     };
   }, []);
+
+  const kafkaEndpointOptions = useMemo(
+    () => mergeHostPorts(kafkaConnectHostPorts, kafkaConnectors.map((item) => item.connectHostPort || "")),
+    [kafkaConnectHostPorts, kafkaConnectors]
+  );
+
+  const filteredKafkaConnectors = useMemo(() => {
+    if (kafkaEndpointFilter === "all") return kafkaConnectors;
+    return kafkaConnectors.filter(
+      (connector) => (connector.connectHostPort || kafkaConnectHostPort) === kafkaEndpointFilter
+    );
+  }, [kafkaConnectHostPort, kafkaConnectors, kafkaEndpointFilter]);
+
+  const resetConnectorFilters = () => {
+    setConnectorStatusFilter("all");
+    setConnectorDbTypeFilter("all");
+    setConnectorTypeFilter("all");
+  };
+
+  const resetKafkaFilters = () => {
+    setKafkaEndpointFilter("all");
+  };
+
+  const connectorDbTypeOptions = useMemo(
+    () =>
+      Array.from(new Set(connectors.map((connector) => connector.dbType).filter(Boolean))).sort((a, b) =>
+        a.localeCompare(b)
+      ),
+    [connectors]
+  );
+
+  const filteredConnectors = useMemo(
+    () =>
+      connectors.filter((connector) => {
+        const isStatusMatch =
+          connectorStatusFilter === "all" || connector.status === connectorStatusFilter;
+        const isDbTypeMatch =
+          connectorDbTypeFilter === "all" || connector.dbType === connectorDbTypeFilter;
+        const isTypeMatch = connectorTypeFilter === "all" || connector.type === connectorTypeFilter;
+
+        return isStatusMatch && isDbTypeMatch && isTypeMatch;
+      }),
+    [connectors, connectorDbTypeFilter, connectorStatusFilter, connectorTypeFilter]
+  );
+
+  useEffect(() => {
+    if (kafkaEndpointFilter !== "all" && !kafkaEndpointOptions.includes(kafkaEndpointFilter)) {
+      setKafkaEndpointFilter("all");
+    }
+  }, [kafkaEndpointFilter, kafkaEndpointOptions]);
 
   const statusIcon = (status: string) => {
     switch (status) {
@@ -270,7 +429,7 @@ export function ConnectorList() {
     setEditTarget(null);
     setEditConfig(null);
     await fetchConnectors();
-    await fetchKafkaConnectors();
+    await fetchKafkaConnectors(kafkaConnectHostPort);
   };
 
   const triggerRapidRefresh = (connectHostPort?: string) => {
@@ -614,6 +773,67 @@ export function ConnectorList() {
         </Dialog>
       </div>
 
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/20 p-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={connectorStatusFilter} onValueChange={setConnectorStatusFilter}>
+            <SelectTrigger className="h-8 w-[130px] bg-background text-xs">
+              <SelectValue placeholder="Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Status</SelectItem>
+              <SelectItem value="running">Running</SelectItem>
+              <SelectItem value="paused">Paused</SelectItem>
+              <SelectItem value="failed">Failed</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select value={connectorDbTypeFilter} onValueChange={setConnectorDbTypeFilter}>
+            <SelectTrigger className="h-8 w-[170px] bg-background text-xs">
+              <SelectValue placeholder="Database" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Database</SelectItem>
+              {connectorDbTypeOptions.map((dbType) => (
+                <SelectItem key={`db-filter-${dbType}`} value={dbType}>
+                  {dbType}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select value={connectorTypeFilter} onValueChange={setConnectorTypeFilter}>
+            <SelectTrigger className="h-8 w-[120px] bg-background text-xs">
+              <SelectValue placeholder="Tipe" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Type</SelectItem>
+              <SelectItem value="source">Source</SelectItem>
+              <SelectItem value="sink">Sink</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 px-2 text-xs"
+            onClick={resetConnectorFilters}
+            disabled={
+              connectorStatusFilter === "all" &&
+              connectorDbTypeFilter === "all" &&
+              connectorTypeFilter === "all"
+            }
+          >
+            <FilterX className="mr-1.5 h-3.5 w-3.5" />
+            Reset Filter
+          </Button>
+        </div>
+
+        <span className="text-xs text-muted-foreground">
+          Menampilkan {filteredConnectors.length} dari {connectors.length} connector
+        </span>
+      </div>
+
       <div className="rounded-lg border border-border bg-card overflow-hidden">
         <Table>
           <TableHeader>
@@ -627,7 +847,7 @@ export function ConnectorList() {
               </TableRow>
           </TableHeader>
           <TableBody>
-            {connectors.map((connector) => (
+            {filteredConnectors.map((connector) => (
               <TableRow key={connector.name} className="hover:bg-muted/30">
                 <TableCell className="font-mono text-sm">{connector.name}</TableCell>
                 <TableCell>
@@ -804,6 +1024,40 @@ export function ConnectorList() {
           </div>
         </div>
 
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/20 p-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={kafkaEndpointFilter} onValueChange={setKafkaEndpointFilter}>
+              <SelectTrigger className="h-8 w-[220px] bg-background font-mono text-xs">
+                <SelectValue placeholder="Endpoint" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Endpoints</SelectItem>
+                {kafkaEndpointOptions.map((hostPort) => (
+                  <SelectItem key={`filter-${hostPort}`} value={hostPort}>
+                    {hostPort}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 px-2 text-xs"
+              onClick={resetKafkaFilters}
+              disabled={kafkaEndpointFilter === "all"}
+            >
+              <FilterX className="mr-1.5 h-3.5 w-3.5" />
+              Reset Filter
+            </Button>
+          </div>
+
+          <span className="text-xs text-muted-foreground">
+            Menampilkan {filteredKafkaConnectors.length} dari {kafkaConnectors.length} connector
+          </span>
+        </div>
+
         <div className="rounded-lg border border-border bg-card overflow-hidden">
           <Table>
             <TableHeader>
@@ -817,11 +1071,11 @@ export function ConnectorList() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {kafkaConnectors.map((connector) => {
+              {filteredKafkaConnectors.map((connector) => {
                 const rowConnectHostPort = connector.connectHostPort || kafkaConnectHostPort;
 
                 return (
-                <TableRow key={`kafka-${connector.name}`} className="hover:bg-muted/30">
+                <TableRow key={`kafka-${rowConnectHostPort}-${connector.name}`} className="hover:bg-muted/30">
                   <TableCell className="font-mono text-sm">{connector.name}</TableCell>
                   <TableCell>
                     <Badge variant="outline" className="capitalize">
