@@ -8,9 +8,18 @@ import os
 
 app = FastAPI()
 
+
+def _cors_allowed_origins() -> List[str]:
+    configured = os.getenv("CORS_ALLOWED_ORIGINS", "").strip()
+    if not configured:
+        return ["*"]
+    origins = [item.strip() for item in configured.split(",") if item.strip()]
+    return origins or ["*"]
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_allowed_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -43,12 +52,15 @@ class ConnectorUpdateRequest(BaseModel):
 
 
 def _kafka_connect_base_url(connect_url: Optional[str] = None) -> str:
+    default_url = os.getenv(
+        "KAFKA_CONNECT_URL",
+        "http://kconnect.cdc-engine-lineage.svc.cluster.local:8083",
+    ).rstrip("/")
+
     if connect_url and connect_url.strip():
         selected_url = connect_url.strip().rstrip("/")
     else:
-        selected_url = os.getenv(
-            "KAFKA_CONNECT_URL", "http://76.13.198.32:8083"
-        ).rstrip("/")
+        selected_url = default_url
 
     allowed_urls_raw = os.getenv("KAFKA_CONNECT_ALLOWED_URLS", "").strip()
     if allowed_urls_raw:
@@ -57,11 +69,14 @@ def _kafka_connect_base_url(connect_url: Optional[str] = None) -> str:
             for item in allowed_urls_raw.split(",")
             if item.strip()
         }
-        if selected_url not in allowed_urls:
-            raise HTTPException(
-                status_code=400,
-                detail="connect_url tidak diizinkan. Hubungi admin untuk whitelist endpoint ini.",
-            )
+    else:
+        allowed_urls = {default_url}
+
+    if selected_url not in allowed_urls:
+        raise HTTPException(
+            status_code=400,
+            detail="connect_url tidak diizinkan. Hubungi admin untuk whitelist endpoint ini.",
+        )
 
     return selected_url
 

@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: indogreet-backend
+  namespace: indonesian-greeting-bot
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: indogreet-backend
+  template:
+    metadata:
+      labels:
+        app: indogreet-backend
+    spec:
+      containers:
+        - name: backend
+          image: docker.io/mdhkrmd008/indonesian-greeting-bot-backend:latest
+          ports:
+            - containerPort: 8000
+          env:
+            - name: KAFKA_CONNECT_URL
+              value: http://kconnect.cdc-engine-lineage.svc.cluster.local:8083
+            - name: KAFKA_CONNECT_ALLOWED_URLS
+              value: http://kconnect.cdc-engine-lineage.svc.cluster.local:8083
+            - name: CORS_ALLOWED_ORIGINS
+              value: http://indogreet-web.76.13.198.32.nip.io
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: indonesian-greeting-bot
+spec:
+  selector:
+    app: indogreet-backend
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000

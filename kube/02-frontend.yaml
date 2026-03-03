@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: indogreet-frontend
+  namespace: indonesian-greeting-bot
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: indogreet-frontend
+  template:
+    metadata:
+      labels:
+        app: indogreet-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: docker.io/mdhkrmd008/indonesian-greeting-bot-frontend:latest
+          ports:
+            - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: indonesian-greeting-bot
+spec:
+  selector:
+    app: indogreet-frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80

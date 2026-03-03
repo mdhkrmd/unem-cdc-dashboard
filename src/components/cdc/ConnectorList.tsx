@@ -56,14 +56,15 @@ import { apiUrl } from "@/lib/api";
 
 const KAFKA_CONNECT_HOST_PORT_STORAGE_KEY = "kafka-connect-host-port";
 const KAFKA_CONNECT_HOST_PORTS_STORAGE_KEY = "kafka-connect-host-ports";
-const OLD_KAFKA_CONNECT_IP = "76.13.21.134";
-const NEW_KAFKA_CONNECT_IP = "76.13.198.32";
-const DEFAULT_KAFKA_CONNECT_HOST_PORT = `${NEW_KAFKA_CONNECT_IP}:18083`;
+const DEFAULT_KAFKA_CONNECT_HOST_PORT = (
+  import.meta.env.VITE_DEFAULT_KAFKA_CONNECT_HOST_PORT ||
+  "kconnect.cdc-engine-lineage.svc.cluster.local:8083"
+).trim();
 
 const migrateKafkaConnectHostPort = (hostPort: string) => {
   const trimmed = hostPort.trim();
   if (!trimmed) return DEFAULT_KAFKA_CONNECT_HOST_PORT;
-  return trimmed.replaceAll(OLD_KAFKA_CONNECT_IP, NEW_KAFKA_CONNECT_IP);
+  return trimmed;
 };
 
 export function ConnectorList() {

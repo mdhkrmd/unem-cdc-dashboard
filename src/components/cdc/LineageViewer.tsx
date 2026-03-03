@@ -1,7 +1,7 @@
 import { ExternalLink, Workflow } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-const DEFAULT_MARQUEZ_URL = "http://76.13.198.32:3000";
+const DEFAULT_MARQUEZ_URL = "http://marquez-web.76.13.198.32.nip.io";
 
 const normalizeBaseUrl = (value?: string): string => {
   const raw = (value || "").trim();
