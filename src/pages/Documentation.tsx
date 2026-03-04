@@ -297,6 +297,26 @@ SHOW GRANTS FOR cdc_user;`,
     ],
     notes: ["Debezium bukan source connector ClickHouse; biasanya ClickHouse dipakai sebagai sink via Kafka Connect sink connector."],
   },
+  {
+    id: "citus",
+    title: "Citus",
+    summary: "Untuk mengaktifkan fitur CDC pada Citus, tambahkan parameter CDC di konfigurasi PostgreSQL.",
+    steps: [
+      "Buka file postgresql.conf pada node/database Citus yang digunakan.",
+      "Tambahkan parameter CDC Citus di bawah ini.",
+      "Pastikan layanan PostgreSQL di-reload/restart sesuai prosedur environment.",
+    ],
+    blocks: [
+      {
+        title: "Aktifkan CDC pada Citus (postgresql.conf)",
+        status: "required",
+        sql: `citus.enable_change_data_capture='on'`,
+      },
+    ],
+    notes: [
+      "Untuk mengaktifkan fitur CDC pada citus, perlu dilakukan perubahan pada postgresql.conf dengan menambahkan citus.enable_change_data_capture='on'.",
+    ],
+  },
 ];
 
 const preExecutionChecklist = [
@@ -708,6 +728,7 @@ const dbVisualMap: Record<string, { short: string; className: string }> = {
   "sql-server": { short: "MS", className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
   oracle: { short: "OR", className: "bg-rose-500/15 text-rose-700 dark:text-rose-300" },
   clickhouse: { short: "CH", className: "bg-yellow-500/15 text-yellow-700 dark:text-yellow-300" },
+  citus: { short: "CT", className: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300" },
 };
 
 function DatabaseGlyph({ id }: { id: string }) {

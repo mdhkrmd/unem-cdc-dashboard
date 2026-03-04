@@ -37,7 +37,7 @@ const kafkaSinkFieldHoverDocs: Record<string, string> = {
   "target.cluster.alias": "Alias logical untuk cluster target (dipakai di konfigurasi internal mirror).",
   "source.cluster.bootstrap.servers": "Alamat broker Kafka sumber yang akan dibaca connector.",
   "target.cluster.bootstrap.servers": "Alamat broker Kafka target tempat topic hasil replikasi dikirim.",
-  topics: "Daftar topic yang akan direplikasi. Bisa regex escaped jika diperlukan.",
+  topics: "Daftar topic yang akan direplikasi, dipisahkan koma jika lebih dari satu topic.",
   "key.converter": "Converter untuk key message Kafka pada connector mirror.",
   "value.converter": "Converter untuk value message Kafka pada connector mirror.",
   "emit.heartbeats.enabled": "Jika true, connector mengirim heartbeat untuk menjaga metadata sinkron.",
@@ -94,7 +94,7 @@ const defaultConfig: Record<string, string> = {
   "target.cluster.alias": "sink",
   "source.cluster.bootstrap.servers": "kafka:19092",
   "target.cluster.bootstrap.servers": "kafka-sink:29093",
-  topics: "sample\\.TestDatabase\\.dbo\\.orders",
+  topics: "sample.TestDatabase.dbo.orders",
   "key.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
   "value.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
   "emit.heartbeats.enabled": "true",
@@ -134,6 +134,8 @@ const connectorsApiUrl = (path: string, hostPort: string) => {
   const separator = apiUrl(path).includes("?") ? "&" : "?";
   return `${apiUrl(path)}${separator}connect_url=${encodeURIComponent(connectUrl)}`;
 };
+
+const normalizeTopicsValue = (value: string) => value.replace(/\\\./g, ".");
 
 export function KafkaSinkConfigurationForm({
   connectHostPort,
@@ -176,10 +178,14 @@ export function KafkaSinkConfigurationForm({
   const [config, setConfig] = useState<Record<string, string>>(() => ({
     ...defaultConfig,
     ...initialValues,
+    topics: normalizeTopicsValue(initialValues?.topics ?? defaultConfig.topics),
   }));
 
   const handleChange = (key: string, value: string) => {
-    setConfig((prev) => ({ ...prev, [key]: value }));
+    setConfig((prev) => ({
+      ...prev,
+      [key]: key === "topics" ? normalizeTopicsValue(value) : value,
+    }));
   };
 
   const renderField = (field: FieldDefinition) => {
