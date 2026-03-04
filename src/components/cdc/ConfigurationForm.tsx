@@ -1032,6 +1032,7 @@ export function ConfigurationForm({
     const schema = getSchema(dbType);
     const formFields = [...schema.essentialFields, ...schema.optionalFields];
     const optionalFieldKeys = new Set(schema.optionalFields.map((field) => field.key));
+    const prefilledRequiredKeys = new Set(["connector.class"]);
     const keySet = new Set<string>([
       "name",
       ...Object.keys(schema.defaults),
@@ -1047,7 +1048,7 @@ export function ConfigurationForm({
       } else {
         acc[key] =
           previousValue ??
-          (optionalFieldKeys.has(key)
+          (optionalFieldKeys.has(key) || prefilledRequiredKeys.has(key)
             ? defaultValue
             : "");
       }
