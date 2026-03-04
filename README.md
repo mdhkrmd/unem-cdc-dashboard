@@ -1,73 +1,70 @@
-# Welcome to your Lovable project
+# Langkah Deploy di VPS
 
-## Project info
-
-**URL**: https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID
-
-## How can I edit this code?
-
-There are several ways of editing your application.
-
-**Use Lovable**
-
-Simply visit the [Lovable Project](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and start prompting.
-
-Changes made via Lovable will be committed automatically to this repo.
-
-**Use your preferred IDE**
-
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
-
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
-
-Follow these steps:
+## 1. Build dan push image web
 
 ```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
+cd "/home/andhika/Python/Data Engineering/indonesian-greeting-bot"
 
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
+docker build -f backend/Dockerfile -t docker.io/mdhkrmd008/indonesian-greeting-bot-backend:latest .
+docker push docker.io/mdhkrmd008/indonesian-greeting-bot-backend:latest
 
-# Step 3: Install the necessary dependencies.
-npm i
-
-# Step 4: Start the development server with auto-reloading and an instant preview.
-npm run dev
+docker build -f frontend.Dockerfile -t docker.io/mdhkrmd008/indonesian-greeting-bot-frontend:latest .
+docker push docker.io/mdhkrmd008/indonesian-greeting-bot-frontend:latest
 ```
 
-**Edit a file directly in GitHub**
+Lanjut ke tahap berikutnya setelah kedua image berhasil di-push.
 
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
+## 2. Apply CDC engine lineage di Kubernetes
 
-**Use GitHub Codespaces**
+```sh
+kubectl apply -f "00-namespace.yaml"
+kubectl apply -f "01-openlineage-configmap.yaml"
+kubectl apply -f "02-kafka.yaml"
+kubectl apply -f "03-kconnect.yaml"
+kubectl apply -f "04-marquez-db.yaml"
+kubectl apply -f "05-marquez-api.yaml"
+kubectl apply -f "06-marquez-web.yaml"
+kubectl apply -f "07-schema-registry.yaml"
+kubectl apply -f "08-kafka-ui.yaml"
+kubectl apply -f "09-ingress-public.yaml"
+```
 
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
+## 3. Verifikasi stack CDC
 
-## What technologies are used for this project?
+```sh
+kubectl get pods -n cdc-engine-lineage
+kubectl get svc -n cdc-engine-lineage
+kubectl get ingress -n cdc-engine-lineage
+```
 
-This project is built with:
+## 4. Uji internal Kafka Connect dari cluster
 
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
+```sh
+kubectl run curltest --rm -it --image=curlimages/curl --restart=Never -n cdc-engine-lineage -- \
+  curl -s http://kconnect:8083/connectors
+```
 
-## How can I deploy this project?
+## 5. Deploy web app di Kubernetes
 
-Simply open [Lovable](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and click on Share -> Publish.
+```sh
+kubectl apply -f "00-namespace.yaml"
+kubectl apply -f "01-backend.yaml"
+kubectl apply -f "02-frontend.yaml"
+kubectl apply -f "03-ingress.yaml"
+```
 
-## Can I connect a custom domain to my Lovable project?
+## 6. Verifikasi web
 
-Yes, you can!
+```sh
+kubectl get pods -n indonesian-greeting-bot
+kubectl get svc -n indonesian-greeting-bot
+kubectl get ingress -n indonesian-greeting-bot
+```
 
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
+## 7. Uji dari browser
 
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/features/custom-domain#custom-domain)
+> Catatan: IP publik bisa berubah sewaktu-waktu.
+
+- Web: http://indogreet-web.76.13.198.32.nip.io
+- Marquez: http://marquez-web.76.13.198.32.nip.io
+- Kafka UI: http://kafka-ui.76.13.198.32.nip.io
