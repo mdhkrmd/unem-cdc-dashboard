@@ -1031,6 +1031,7 @@ export function ConfigurationForm({
   const buildConfig = (dbType: DbType, previousConfig?: Record<string, string>) => {
     const schema = getSchema(dbType);
     const formFields = [...schema.essentialFields, ...schema.optionalFields];
+    const optionalFieldKeys = new Set(schema.optionalFields.map((field) => field.key));
     const keySet = new Set<string>([
       "name",
       ...Object.keys(schema.defaults),
@@ -1044,7 +1045,11 @@ export function ConfigurationForm({
       if (mode === "edit") {
         acc[key] = previousValue ?? initialValue ?? "";
       } else {
-        acc[key] = previousValue ?? "";
+        acc[key] =
+          previousValue ??
+          (optionalFieldKeys.has(key)
+            ? defaultValue
+            : "");
       }
       return acc;
     }, {});
