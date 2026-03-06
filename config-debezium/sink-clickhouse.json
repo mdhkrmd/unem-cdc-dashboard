@@ -1,11 +1,11 @@
 {
-    "name": "clickhouse-sink-connector",
+    "name": "clickhouse-sink-connector-postgres",
     "config": {
         "connector.class": "com.clickhouse.kafka.connect.ClickHouseSinkConnector",
         "tasks.max": "1",
-        "topics": "samplev2.TestDatabase.dbo.orders_v2",
-        "topic2TableMap": "samplev2.TestDatabase.dbo.orders_v2=orders_cdc_final",
-        "clickhouse.table.name.format": "orders_cdc_final",
+        "topics": "dbz_v2.public.orders",
+        "topic2TableMap": "dbz_v2.public.orders=orders_cdc_final_postgres",
+        "clickhouse.table.name.format": "orders_cdc_final_postgres",
         "hostname": "76.13.198.32",
         "port": "8123",
         "ssl": "false",

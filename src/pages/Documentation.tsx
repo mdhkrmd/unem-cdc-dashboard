@@ -36,11 +36,12 @@ type DocSection = {
 const sections: DocSection[] = [
   {
     id: "postgresql",
-    title: "PostgreSQL (Debezium Source)",
+    title: "PostgreSQL",
     summary: "Gunakan role khusus Debezium untuk memastikan akses CDC terkontrol, aman, dan mudah diaudit.",
     steps: [
       "Buat role Debezium dan berikan akses minimum untuk koneksi, schema, dan membaca tabel.",
-      "Jika throughput tinggi, sesuaikan parameter WAL agar proses streaming CDC lebih stabil.",
+      "Sesuaikan parameter WAL untuk kebutuhan CDC dan pastikan wal_level bernilai logical.",
+      "Setelah mengubah parameter yang butuh restart, restart service PostgreSQL agar konfigurasi aktif.",
       "Jika publication dibuat otomatis oleh Debezium, tambahkan hak CREATE di level database.",
     ],
     blocks: [
@@ -57,13 +58,17 @@ GRANT ALL PRIVILEGES ON DATABASE <nama_db> TO debezium;`,
       },
       {
         title: "Ubah WAL Size",
-        status: "optional",
+        status: "required",
         sql: `ALTER SYSTEM SET max_wal_senders = 35;
 ALTER SYSTEM SET wal_level = 'logical';
 ALTER SYSTEM SET log_statement = 'all';
 ALTER SYSTEM SET log_min_duration_statement = 0;
 ALTER SYSTEM SET max_wal_size = '5GB';
-ALTER SYSTEM SET wal_keep_size = '2GB';`,
+ALTER SYSTEM SET wal_keep_size = '2GB';
+
+SHOW wal_level;
+-- harus menghasilkan: logical
+-- restart PostgreSQL diperlukan setelah perubahan parameter tertentu`,
       },
       {
         title: "Grant privileges",
@@ -87,7 +92,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO debezium;`,
   },
   {
     id: "mysql",
-    title: "MySQL (Debezium Source)",
+    title: "MySQL",
     summary: "Pastikan user Debezium memiliki akses snapshot awal serta kemampuan membaca binlog secara berkelanjutan.",
     steps: [
       "Buat user Debezium khusus, lalu beri privilege runtime minimum global.",
@@ -112,7 +117,7 @@ FLUSH PRIVILEGES;`,
   },
   {
     id: "mariadb",
-    title: "MariaDB (Debezium Source)",
+    title: "MariaDB",
     summary: "Skema hak akses sejalan dengan MySQL: membaca snapshot awal dan log replikasi untuk perubahan data.",
     steps: [
       "Buat user Debezium dan berikan privilege minimum global.",
@@ -137,7 +142,7 @@ FLUSH PRIVILEGES;`,
   },
   {
     id: "sql-server",
-    title: "SQL Server (Debezium Source)",
+    title: "SQL Server",
     summary: "CDC SQL Server memerlukan aktivasi awal oleh sysadmin, kemudian akun Debezium diberi hak baca yang relevan.",
     steps: [
       "Lakukan enable CDC pada database dan tabel satu kali dari akun berprivilege tinggi.",
@@ -204,7 +209,7 @@ EXEC sys.sp_cdc_help_change_data_capture;`,
   },
   {
     id: "oracle",
-    title: "Oracle (Debezium Source, umum: LogMiner)",
+    title: "Oracle (umum: LogMiner)",
     summary: "Oracle memerlukan konfigurasi lebih rinci karena sensitif terhadap arsitektur CDB/PDB dan mekanisme LogMiner.",
     steps: [
       "Buat user connector, berikan session/object privilege dasar, dan atur quota.",

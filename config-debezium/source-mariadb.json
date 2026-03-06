@@ -17,11 +17,8 @@
     "openlineage.integration.job.description": "MariaDB CDC source connector",
     "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
     "openlineage.integration.job.owners": "Data Platform=maintainer",
-    "transforms": "openlineage,unwrap",
+    "transforms": "openlineage",
     "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
-    "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
-    "transforms.unwrap.drop.tombstones": "false",
-    "transforms.unwrap.delete.handling.mode": "rewrite",
     "schema.history.internal.kafka.bootstrap.servers": "kafka:9093",
     "schema.history.internal.kafka.topic": "schema-changes.mariadb_cdc",
     "database.server.id": "184055"
