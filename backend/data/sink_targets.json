@@ -1,0 +1,13 @@
+[
+  {
+    "id": "3bb73e182c7e4c6686330a134f015921",
+    "name": "mirror-source-a-to-sink-b",
+    "deploymentMode": "managed_connect",
+    "connectUrl": "http://76.13.198.32:18083",
+    "bootstrapServers": "kafka-sink:29093",
+    "description": "Sink Kafka managed via http://76.13.198.32:18083",
+    "isActive": true,
+    "createdAt": "2026-03-09T03:37:18.196999+00:00",
+    "updatedAt": "2026-03-09T04:50:57.700916+00:00"
+  }
+]

@@ -1,5 +1,5 @@
 {
-  "name": "postgres-source-connector",
+  "name": "postgres-source-connector-b2b",
   "config": {
     "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
     "database.hostname": "76.13.198.32",
@@ -7,11 +7,11 @@
     "database.user": "postgres",
     "database.password": "postgres",
     "database.dbname": "test_cdc_source",
-    "topic.prefix": "dbz_v2",
+    "topic.prefix": "b2b_v4",
     "schema.include.list": "public",
-    "table.include.list": "public.orders",
+    "table.include.list": "public.dataset_aggregated_apn_counter",
     "snapshot.mode": "initial",
-    "snapshot.include.collection.list": "public.orders",
+    "snapshot.include.collection.list": "public.dataset_aggregated_apn_counter",
     "snapshot.fetch.size": "20000",
     "openlineage.integration.enabled": "true",
     "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
@@ -21,16 +21,18 @@
     "openlineage.integration.job.owners": "Data Platform=maintainer",
     "transforms": "openlineage",
     "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
-    "slot.name": "dbz_slot",
+    "slot.name": "dbz_slot_b2b",
     "plugin.name": "pgoutput",
-    "publication.name": "dbz_pub",
+    "publication.name": "dbz_pub_b2b",
     "publication.autocreate.mode": "filtered",
     "schema.history.internal.kafka.bootstrap.servers": "kafka:9093",
-    "schema.history.internal.kafka.topic": "schema-changes.test_cdc_source_postgres",
+    "schema.history.internal.kafka.topic": "schema-changes.v4_dataset_aggregated_apn_counter",
     "incremental.snapshot.chunk.size": "20000",
     "max.batch.size": "40000",
     "max.queue.size": "100000",
     "decimal.handling.mode": "precise",
-    "producer.override.compression.type": "zstd"
+    "tombstones.on.delete": "false",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": "true"
   }
 }

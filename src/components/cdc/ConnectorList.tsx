@@ -60,6 +60,27 @@ const OLD_KAFKA_CONNECT_IP = "76.13.21.134";
 const NEW_KAFKA_CONNECT_IP = "76.13.198.32";
 const DEFAULT_KAFKA_CONNECT_HOST_PORT = `${NEW_KAFKA_CONNECT_IP}:18083`;
 
+interface SinkTargetRuntime {
+  id: string;
+  name: string;
+  deploymentMode: "managed_connect" | "broker_only";
+  connectUrl?: string | null;
+  bootstrapServers?: string | null;
+  endpointStatus: "reachable" | "unreachable" | "unconfigured";
+  connectorStatus: Connector["status"];
+  connectorCount: number;
+  mirrorConnectors: Array<{ name: string; status: Connector["status"]; topics?: string }>;
+  statusMessage?: string;
+}
+
+interface KafkaConnectorRow extends Connector {
+  sinkTargetId?: string;
+  deploymentMode?: SinkTargetRuntime["deploymentMode"];
+  endpointStatus?: SinkTargetRuntime["endpointStatus"];
+  statusMessage?: string;
+  isVirtual?: boolean;
+}
+
 const migrateKafkaConnectHostPort = (hostPort: string) => {
   const trimmed = hostPort.trim();
   if (!trimmed) return DEFAULT_KAFKA_CONNECT_HOST_PORT;
@@ -68,7 +89,8 @@ const migrateKafkaConnectHostPort = (hostPort: string) => {
 
 export function ConnectorList() {
   const [connectors, setConnectors] = useState<Connector[]>([]);
-  const [kafkaConnectors, setKafkaConnectors] = useState<Connector[]>([]);
+  const [kafkaConnectors, setKafkaConnectors] = useState<KafkaConnectorRow[]>([]);
+  const [sinkTargets, setSinkTargets] = useState<SinkTargetRuntime[]>([]);
   const [isAddConnectorOpen, setIsAddConnectorOpen] = useState(false);
   const [isAddSinkKafkaOpen, setIsAddSinkKafkaOpen] = useState(false);
   const [kafkaConnectHostPort, setKafkaConnectHostPort] = useState(() => {
@@ -115,11 +137,11 @@ export function ConnectorList() {
   const [kafkaEndpointFilter, setKafkaEndpointFilter] = useState<string>("all");
   const [deleteTarget, setDeleteTarget] = useState<{ name: string; connectHostPort?: string } | null>(null);
   const [controlTarget, setControlTarget] = useState<{
-    connector: Connector;
+    connector: KafkaConnectorRow;
     action: "pause" | "resume" | "restart";
     connectHostPort?: string;
   } | null>(null);
-  const [editTarget, setEditTarget] = useState<{ connector: Connector; connectHostPort?: string } | null>(null);
+  const [editTarget, setEditTarget] = useState<{ connector: KafkaConnectorRow; connectHostPort?: string } | null>(null);
   const [editConfig, setEditConfig] = useState<Record<string, string> | null>(null);
   const [isEditLoading, setIsEditLoading] = useState(false);
   const [statusTarget, setStatusTarget] = useState<{ name: string; connectHostPort?: string } | null>(null);
@@ -187,57 +209,64 @@ export function ConnectorList() {
     }
   };
 
-  const fetchKafkaConnectors = async (hostPortInput?: string | string[]) => {
-    const hostPorts = mergeHostPorts(
-      kafkaConnectHostPorts,
-      typeof hostPortInput === "string"
-        ? [hostPortInput]
-        : Array.isArray(hostPortInput)
-          ? hostPortInput
-          : []
-    );
+  const fetchKafkaConnectors = async () => {
+    try {
+      const response = await fetch(apiUrl("/sink-targets"));
+      if (!response.ok) throw new Error("Failed to fetch sink targets");
 
-    if (hostPorts.length === 0) {
-      setKafkaConnectors([]);
-      return;
-    }
+      const data = (await response.json()) as SinkTargetRuntime[];
+      setSinkTargets(data);
 
-    const fetchResults = await Promise.allSettled(
-      hostPorts.map(async (hostPort) => {
-        const response = await fetch(connectorApiUrl("/connectors", hostPort));
-        if (!response.ok) throw new Error(`Failed to fetch connectors from ${hostPort}`);
+      const rows = data.flatMap<KafkaConnectorRow>((target) => {
+        const hostPort = normalizeHostPort(target.connectUrl || "") || undefined;
 
-        const data = (await response.json()) as Connector[];
-        return data
-          .filter((item) => isKafkaSinkConnector(item))
-          .map((item) => ({
-            ...item,
-            connectHostPort: item.connectHostPort || hostPort,
+        if (target.mirrorConnectors.length > 0) {
+          return target.mirrorConnectors.map((item) => ({
+            name: item.name,
+            type: "source",
+            dbType: "Kafka",
+            status: item.status,
+            topic: item.topics || "-",
+            connectorClass: "org.apache.kafka.connect.mirror.MirrorSourceConnector",
+            connectHostPort: hostPort,
+            sinkTargetId: target.id,
+            deploymentMode: target.deploymentMode,
+            endpointStatus: target.endpointStatus,
+            statusMessage: target.statusMessage,
           }));
-      })
-    );
+        }
 
-    const successfulConnectors = fetchResults
-      .filter((result): result is PromiseFulfilledResult<Connector[]> => result.status === "fulfilled")
-      .flatMap((result) => result.value);
+        return [
+          {
+            name: target.name,
+            type: "sink",
+            dbType: "Kafka",
+            status: target.connectorStatus,
+            topic: target.bootstrapServers || "-",
+            connectHostPort: hostPort,
+            sinkTargetId: target.id,
+            deploymentMode: target.deploymentMode,
+            endpointStatus: target.endpointStatus,
+            statusMessage: target.statusMessage,
+            isVirtual: true,
+          },
+        ];
+      });
 
-    const failedFetches = fetchResults.filter((result) => result.status === "rejected");
-
-    if (failedFetches.length > 0 && successfulConnectors.length === 0) {
-      console.error("Error fetching kafka connectors:", failedFetches);
+      setKafkaConnectors(
+        rows.sort((a, b) => {
+          const hostA = a.connectHostPort || "";
+          const hostB = b.connectHostPort || "";
+          if (hostA !== hostB) return hostA.localeCompare(hostB);
+          return a.name.localeCompare(b.name);
+        })
+      );
+    } catch (error) {
+      console.error("Error fetching kafka connectors:", error);
       setKafkaConnectors([]);
+      setSinkTargets([]);
       toast.error("Gagal mengambil data sink Kafka dari backend");
-      return;
     }
-
-    setKafkaConnectors(
-      successfulConnectors.sort((a, b) => {
-        const hostA = a.connectHostPort || "";
-        const hostB = b.connectHostPort || "";
-        if (hostA !== hostB) return hostA.localeCompare(hostB);
-        return a.name.localeCompare(b.name);
-      })
-    );
   };
 
   useEffect(() => {
@@ -283,16 +312,16 @@ export function ConnectorList() {
   }, []);
 
   const kafkaEndpointOptions = useMemo(
-    () => mergeHostPorts(kafkaConnectHostPorts, kafkaConnectors.map((item) => item.connectHostPort || "")),
-    [kafkaConnectHostPorts, kafkaConnectors]
+    () => mergeHostPorts(kafkaConnectors.map((item) => item.connectHostPort || "")),
+    [kafkaConnectors]
   );
 
   const filteredKafkaConnectors = useMemo(() => {
     if (kafkaEndpointFilter === "all") return kafkaConnectors;
     return kafkaConnectors.filter(
-      (connector) => (connector.connectHostPort || kafkaConnectHostPort) === kafkaEndpointFilter
+      (connector) => (connector.connectHostPort || "unconfigured") === kafkaEndpointFilter
     );
-  }, [kafkaConnectHostPort, kafkaConnectors, kafkaEndpointFilter]);
+  }, [kafkaConnectors, kafkaEndpointFilter]);
 
   const resetConnectorFilters = () => {
     setConnectorStatusFilter("all");
@@ -340,6 +369,11 @@ export function ConnectorList() {
         return <Pause className="h-3 w-3" />;
       case "failed":
         return <AlertCircle className="h-3 w-3" />;
+      case "unknown":
+      case "not_managed":
+      case "connect_not_configured":
+      case "not_found":
+        return <AlertCircle className="h-3 w-3" />;
       default:
         return null;
     }
@@ -353,10 +387,18 @@ export function ConnectorList() {
         return "secondary" as const;
       case "failed":
         return "destructive" as const;
+      case "unknown":
+      case "connect_not_configured":
+      case "not_found":
+      case "not_managed":
+        return "outline" as const;
       default:
         return "outline" as const;
     }
   };
+
+  const isRegistryManagedKafkaRow = (connector: KafkaConnectorRow) =>
+    connector.dbType === "Kafka" && !!connector.sinkTargetId;
 
   const handleDelete = async (name: string, connectHostPort?: string) => {
     try {
@@ -381,7 +423,7 @@ export function ConnectorList() {
       setDeleteTarget(null);
       toast.success(`Connector "${name}" berhasil dihapus`);
       if (connectHostPort) {
-        await fetchKafkaConnectors(connectHostPort);
+        await fetchKafkaConnectors();
       } else {
         await fetchConnectors();
       }
@@ -391,7 +433,12 @@ export function ConnectorList() {
     }
   };
 
-  const handleOpenEdit = async (connector: Connector, connectHostPort?: string) => {
+  const handleOpenEdit = async (connector: KafkaConnectorRow, connectHostPort?: string) => {
+    if (connector.isVirtual || (isRegistryManagedKafkaRow(connector) && !connectHostPort)) {
+      toast.info(connector.statusMessage || "Sink ini belum punya Kafka Connect yang bisa diedit");
+      return;
+    }
+
     setEditTarget({ connector, connectHostPort });
     setEditConfig(null);
     setIsEditLoading(true);
@@ -429,7 +476,7 @@ export function ConnectorList() {
     setEditTarget(null);
     setEditConfig(null);
     await fetchConnectors();
-    await fetchKafkaConnectors(kafkaConnectHostPort);
+    await fetchKafkaConnectors();
   };
 
   const triggerRapidRefresh = (connectHostPort?: string) => {
@@ -442,7 +489,7 @@ export function ConnectorList() {
     rapidRefreshRef.current = setInterval(() => {
       refreshCount += 1;
       if (connectHostPort) {
-        fetchKafkaConnectors(connectHostPort);
+        fetchKafkaConnectors();
       } else {
         fetchConnectors();
       }
@@ -455,7 +502,7 @@ export function ConnectorList() {
   };
 
   const handleConnectorControl = async (
-    connector: Connector,
+    connector: KafkaConnectorRow,
     action: "pause" | "resume" | "restart",
     connectHostPort?: string
   ) => {
@@ -466,6 +513,11 @@ export function ConnectorList() {
 
     if (action === "pause" && connector.status === "paused") {
       toast.info(`Connector "${connector.name}" sedang di-pause`);
+      return;
+    }
+
+    if (connector.isVirtual || (isRegistryManagedKafkaRow(connector) && !connectHostPort)) {
+      toast.info(connector.statusMessage || "Sink ini belum punya Kafka Connect yang bisa dikontrol");
       return;
     }
 
@@ -501,7 +553,7 @@ export function ConnectorList() {
       }
 
       if (connectHostPort) {
-        await fetchKafkaConnectors(connectHostPort);
+        await fetchKafkaConnectors();
       } else {
         await fetchConnectors();
       }
@@ -515,7 +567,7 @@ export function ConnectorList() {
   };
 
   const handleOpenControlConfirm = (
-    connector: Connector,
+    connector: KafkaConnectorRow,
     action: "pause" | "resume" | "restart",
     connectHostPort?: string
   ) => {
@@ -529,10 +581,25 @@ export function ConnectorList() {
       return;
     }
 
+    if (connector.isVirtual || (isRegistryManagedKafkaRow(connector) && !connectHostPort)) {
+      toast.info(connector.statusMessage || "Sink ini belum punya Kafka Connect yang bisa dikontrol");
+      return;
+    }
+
     setControlTarget({ connector, action, connectHostPort });
   };
 
   const handleOpenStatus = async (connectorName: string, connectHostPort?: string) => {
+    if (!connectHostPort && kafkaConnectors.some((item) => item.name === connectorName && item.isVirtual)) {
+      setStatusTarget({ name: connectorName, connectHostPort });
+      setStatusLog(JSON.stringify({ message: "Kafka Connect belum dikonfigurasi untuk sink ini." }, null, 2));
+      setStatusError(null);
+      setStatusFetchedAt(new Date().toLocaleString());
+      setManualCopyMode(false);
+      setIsStatusLoading(false);
+      return;
+    }
+
     setStatusTarget({ name: connectorName, connectHostPort });
     setStatusLog("");
     setStatusError(null);
@@ -996,7 +1063,7 @@ export function ConnectorList() {
           <div>
             <h2 className="text-xl font-semibold text-foreground">List All Sink Kafka Connectors</h2>
             <p className="text-sm text-muted-foreground">
-              Daftar connector sink Kafka (MirrorSourceConnector)
+              Daftar sink Kafka dari registry backend dan MirrorSourceConnector yang terdeteksi ({sinkTargets.length} sink target)
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -1037,6 +1104,9 @@ export function ConnectorList() {
                     {hostPort}
                   </SelectItem>
                 ))}
+                {kafkaConnectors.some((item) => !item.connectHostPort) ? (
+                  <SelectItem value="unconfigured">Unconfigured</SelectItem>
+                ) : null}
               </SelectContent>
             </Select>
 
@@ -1054,7 +1124,7 @@ export function ConnectorList() {
           </div>
 
           <span className="text-xs text-muted-foreground">
-            Menampilkan {filteredKafkaConnectors.length} dari {kafkaConnectors.length} connector
+            Menampilkan {filteredKafkaConnectors.length} dari {kafkaConnectors.length} sink / connector
           </span>
         </div>
 
@@ -1062,9 +1132,9 @@ export function ConnectorList() {
           <Table>
             <TableHeader>
               <TableRow className="bg-muted/50">
-                <TableHead className="font-medium">Nama Connector</TableHead>
+                <TableHead className="font-medium">Nama Sink / Connector</TableHead>
                 <TableHead className="font-medium">Tipe</TableHead>
-                <TableHead className="font-medium">Topik</TableHead>
+                <TableHead className="font-medium">Topik / Bootstrap</TableHead>
                 <TableHead className="font-medium">IP Address:Port</TableHead>
                 <TableHead className="font-medium">Status</TableHead>
                 <TableHead className="text-right font-medium">Actions</TableHead>
@@ -1072,7 +1142,7 @@ export function ConnectorList() {
             </TableHeader>
             <TableBody>
               {filteredKafkaConnectors.map((connector) => {
-                const rowConnectHostPort = connector.connectHostPort || kafkaConnectHostPort;
+                const rowConnectHostPort = connector.connectHostPort;
 
                 return (
                 <TableRow key={`kafka-${rowConnectHostPort}-${connector.name}`} className="hover:bg-muted/30">
@@ -1086,7 +1156,7 @@ export function ConnectorList() {
                     {connector.topic || "-"}
                   </TableCell>
                   <TableCell className="font-mono text-sm text-muted-foreground">
-                    {rowConnectHostPort}
+                    {rowConnectHostPort || "-"}
                   </TableCell>
                   <TableCell>
                     <Badge
@@ -1103,7 +1173,7 @@ export function ConnectorList() {
                       }}
                     >
                       {statusIcon(connector.status)}
-                      {connector.status}
+                      {connector.status.replaceAll("_", " ")}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right">
@@ -1117,6 +1187,7 @@ export function ConnectorList() {
                               className="h-8 w-8"
                               aria-label="Pause connector"
                               disabled={
+                                connector.isVirtual ||
                                 actionLoadingKey === `${connector.name}:pause` ||
                                 connector.status === "paused"
                               }
@@ -1144,6 +1215,7 @@ export function ConnectorList() {
                               className="h-8 w-8"
                               aria-label="Resume connector"
                               disabled={
+                                connector.isVirtual ||
                                 actionLoadingKey === `${connector.name}:resume` ||
                                 connector.status === "running"
                               }
@@ -1170,7 +1242,7 @@ export function ConnectorList() {
                               size="icon"
                               className="h-8 w-8"
                               aria-label="Restart connector"
-                              disabled={actionLoadingKey === `${connector.name}:restart`}
+                              disabled={connector.isVirtual || actionLoadingKey === `${connector.name}:restart`}
                               onClick={() =>
                                 handleOpenControlConfirm(connector, "restart", rowConnectHostPort)
                               }
@@ -1188,6 +1260,7 @@ export function ConnectorList() {
                             size="icon"
                             className="h-8 w-8"
                             aria-label="Edit connector"
+                            disabled={connector.isVirtual}
                             onClick={() => handleOpenEdit(connector, rowConnectHostPort)}
                           >
                             <Pencil className="h-3.5 w-3.5" />
@@ -1202,6 +1275,7 @@ export function ConnectorList() {
                             size="icon"
                             className="h-8 w-8 text-destructive hover:text-destructive"
                             aria-label="Delete connector"
+                            disabled={connector.isVirtual}
                             onClick={() =>
                               setDeleteTarget({ name: connector.name, connectHostPort: rowConnectHostPort })
                             }

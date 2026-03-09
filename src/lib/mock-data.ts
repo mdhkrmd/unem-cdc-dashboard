@@ -1,7 +1,14 @@
 export interface Connector {
     name: string;
     type: "source" | "sink";
-    status: "running" | "paused" | "failed";
+    status:
+        | "running"
+        | "paused"
+        | "failed"
+        | "unknown"
+        | "not_managed"
+        | "connect_not_configured"
+        | "not_found";
     dbType: string;
     connectorClass?: string;
     topic?: string;

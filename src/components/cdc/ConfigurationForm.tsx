@@ -227,6 +227,12 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
         required: false,
         placeholder: "dbz_pub",
       },
+      {
+        key: "schema.history.internal.kafka.bootstrap.servers",
+        label: "Schema History Kafka Bootstrap Servers",
+        required: false,
+      },
+      { key: "schema.history.internal.kafka.topic", label: "Schema History Kafka Topic", required: false },
       { key: "schema.include.list", label: "Schema Include List", required: true },
       {
         key: "snapshot.mode",
@@ -253,12 +259,6 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       { key: "transforms.openlineage.type", label: "Transforms OpenLineage Type", required: false },
       { key: "plugin.name", label: "Plugin Name", required: false },
       { key: "publication.autocreate.mode", label: "Publication Autocreate", required: false },
-      {
-        key: "schema.history.internal.kafka.bootstrap.servers",
-        label: "Schema History Kafka Bootstrap Servers",
-        required: false,
-      },
-      { key: "schema.history.internal.kafka.topic", label: "Schema History Kafka Topic", required: false },
       {
         key: "incremental.snapshot.chunk.size",
         label: "Incremental Snapshot Chunk Size",

@@ -12,6 +12,13 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { apiUrl } from "@/lib/api";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 interface KafkaSinkConfigurationFormProps {
   connectHostPort: string;
@@ -21,6 +28,8 @@ interface KafkaSinkConfigurationFormProps {
   connectorName?: string;
   initialValues?: Record<string, string>;
 }
+
+type DeploymentMode = "managed_connect" | "broker_only";
 
 interface FieldDefinition {
   key: string;
@@ -147,6 +156,7 @@ export function KafkaSinkConfigurationForm({
 }: KafkaSinkConfigurationFormProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isOptionalOpen, setIsOptionalOpen] = useState(false);
+  const [deploymentMode, setDeploymentMode] = useState<DeploymentMode>("managed_connect");
   const [connectIp, setConnectIp] = useState(() => {
     const cleaned = connectHostPort
       .replace(/^https?:\/\//, "")
@@ -159,6 +169,8 @@ export function KafkaSinkConfigurationForm({
       .replace(/\/$/, "");
     return cleaned.split(":")[1] || "";
   });
+  const [sinkTargetName, setSinkTargetName] = useState(() => connectorName || defaultConfig.name);
+  const [sinkBootstrapServers, setSinkBootstrapServers] = useState(() => defaultConfig["target.cluster.bootstrap.servers"]);
 
   const allKnownFieldKeys = useMemo(
     () => new Set(["name", ...Object.keys(defaultConfig)]),
@@ -219,27 +231,35 @@ export function KafkaSinkConfigurationForm({
   };
 
   const handleSubmit = async () => {
-    const missingField = essentialFields.find((field) => !(config[field.key] || "").trim());
-    if (missingField) {
-      toast.error(`Field wajib belum diisi: ${missingField.label}`);
+    if (!sinkTargetName.trim()) {
+      toast.error("Nama sink target wajib diisi");
       return;
     }
 
     const hostPort = `${connectIp.trim()}:${connectPort.trim()}`;
     const connectUrl = normalizeConnectUrl(hostPort);
-    if (!connectUrl) {
-      toast.error("IP Address:Port Kafka Connect wajib diisi");
-      return;
-    }
 
-    if (!isValidHost(connectIp)) {
-      toast.error("IP/Host Kafka Connect tidak valid");
-      return;
-    }
+    if (deploymentMode === "managed_connect") {
+      const missingField = essentialFields.find((field) => !(config[field.key] || "").trim());
+      if (missingField) {
+        toast.error(`Field wajib belum diisi: ${missingField.label}`);
+        return;
+      }
 
-    if (!isValidPort(connectPort)) {
-      toast.error("Port Kafka Connect harus 1-65535");
-      return;
+      if (!connectUrl) {
+        toast.error("IP Address:Port Kafka Connect wajib diisi");
+        return;
+      }
+
+      if (!isValidHost(connectIp)) {
+        toast.error("IP/Host Kafka Connect tidak valid");
+        return;
+      }
+
+      if (!isValidPort(connectPort)) {
+        toast.error("Port Kafka Connect harus 1-65535");
+        return;
+      }
     }
 
     const connectorNameFromForm = config.name.trim();
@@ -264,6 +284,38 @@ export function KafkaSinkConfigurationForm({
 
     try {
       setIsSubmitting(true);
+      if (mode === "add") {
+        const sinkRegistryResponse = await fetch(apiUrl("/sink-targets"), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            name: sinkTargetName.trim(),
+            deploymentMode,
+            connectUrl: deploymentMode === "managed_connect" ? connectUrl : null,
+            bootstrapServers: sinkBootstrapServers.trim() || null,
+            description:
+              deploymentMode === "broker_only"
+                ? "Sink Kafka tanpa Kafka Connect"
+                : `Sink Kafka managed via ${connectUrl}`,
+            isActive: true,
+          }),
+        });
+
+        if (!sinkRegistryResponse.ok) {
+          const errorData = await sinkRegistryResponse.json().catch(() => null);
+          const errorMessage = errorData?.detail || "Gagal mendaftarkan sink target";
+          throw new Error(typeof errorMessage === "string" ? errorMessage : JSON.stringify(errorMessage));
+        }
+
+        if (deploymentMode === "broker_only") {
+          toast.success(`Sink target ${sinkTargetName.trim()} berhasil didaftarkan sebagai broker only`);
+          onSuccess?.();
+          return;
+        }
+      }
+
       const requestConfig =
         mode === "edit"
           ? {
@@ -333,6 +385,52 @@ export function KafkaSinkConfigurationForm({
           {mode === "add" ? (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div>
+                <Label className="text-xs font-medium text-muted-foreground font-mono">
+                  Nama Sink Target *
+                </Label>
+                <Input
+                  type="text"
+                  className="mt-1 bg-background font-mono text-sm"
+                  value={sinkTargetName}
+                  onChange={(e) => setSinkTargetName(e.target.value)}
+                  placeholder="sink-kafka-production"
+                />
+              </div>
+              <div>
+                <Label className="text-xs font-medium text-muted-foreground font-mono">
+                  Deployment Mode *
+                </Label>
+                <Select value={deploymentMode} onValueChange={(value) => setDeploymentMode(value as DeploymentMode)}>
+                  <SelectTrigger className="mt-1 bg-background font-mono text-sm">
+                    <SelectValue placeholder="Pilih mode sink" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="managed_connect">Managed Connect</SelectItem>
+                    <SelectItem value="broker_only">Broker Only</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          ) : null}
+
+          {mode === "add" ? (
+            <div>
+              <Label className="text-xs font-medium text-muted-foreground font-mono">
+                Bootstrap Servers Sink
+              </Label>
+              <Input
+                type="text"
+                className="mt-1 bg-background font-mono text-sm"
+                value={sinkBootstrapServers}
+                onChange={(e) => setSinkBootstrapServers(e.target.value)}
+                placeholder="kafka-sink:29093"
+              />
+            </div>
+          ) : null}
+
+          {mode === "add" && deploymentMode === "managed_connect" ? (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Label className="text-xs font-medium text-muted-foreground font-mono decoration-dotted underline-offset-4 hover:underline">
@@ -373,7 +471,7 @@ export function KafkaSinkConfigurationForm({
             </div>
           ) : null}
 
-          {essentialFields.map(renderField)}
+          {deploymentMode === "managed_connect" ? essentialFields.map(renderField) : null}
 
           <Collapsible open={isOptionalOpen} onOpenChange={setIsOptionalOpen}>
             <CollapsibleTrigger asChild>
@@ -385,7 +483,11 @@ export function KafkaSinkConfigurationForm({
               </Button>
             </CollapsibleTrigger>
             <CollapsibleContent className="space-y-3 pt-3">
-              {optionalFields.map(renderField)}
+              {deploymentMode === "managed_connect" ? optionalFields.map(renderField) : (
+                <p className="text-sm text-muted-foreground">
+                  Mode broker only tidak membuat MirrorSourceConnector. Sink hanya diregistrasi di backend.
+                </p>
+              )}
             </CollapsibleContent>
           </Collapsible>
         </div>
@@ -399,7 +501,9 @@ export function KafkaSinkConfigurationForm({
             : "Applying..."
           : mode === "edit"
             ? "Save Configuration"
-            : "Apply Configuration"}
+            : deploymentMode === "broker_only"
+              ? "Register Sink Target"
+              : "Apply Configuration"}
       </Button>
     </div>
   );

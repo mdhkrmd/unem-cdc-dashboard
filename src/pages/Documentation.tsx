@@ -724,6 +724,52 @@ networks:
       },
     ],
   },
+  {
+    id: "cdc-full-row-image",
+    title: "6) Pastikan data lama ikut terkirim agar hasil di sink tetap utuh",
+    description:
+      "Pada beberapa sumber data, event update atau delete bisa saja hanya mengirim sebagian informasi. Akibatnya, saat data diteruskan ke sink seperti ClickHouse, beberapa kolom dapat tampil NULL. Agar data yang dikirim tetap utuh, aktifkan pengaturan yang memastikan nilai lama baris ikut terbawa.",
+    bullets: [
+      "Tujuan pengaturan ini adalah agar data yang masuk ke sink tetap lengkap, terutama saat update dan delete.",
+      "Jika pengaturan ini belum aktif, sink bisa menerima event dengan kolom lama yang kosong sehingga hasilnya terlihat NULL.",
+      "Lakukan pengecekan dan pengaturan sesuai jenis database yang dipakai oleh client: PostgreSQL, MySQL, atau MariaDB.",
+    ],
+    codeBlocks: [
+      {
+        title: "PostgreSQL",
+        language: "sql",
+        content: `-- Jalankan pada tabel sumber yang dipakai CDC
+ALTER TABLE public.dataset_aggregated_apn_counter REPLICA IDENTITY FULL;`,
+      },
+      {
+        title: "MySQL",
+        language: "sql",
+        content: `-- Cek pengaturan saat ini
+SHOW VARIABLES LIKE 'binlog_format';
+SHOW VARIABLES LIKE 'binlog_row_image';
+
+-- Jika belum sesuai, atur agar data baris terkirim lengkap
+SET GLOBAL binlog_format = 'ROW';
+SET GLOBAL binlog_row_image = 'FULL';`,
+      },
+      {
+        title: "MariaDB",
+        language: "sql",
+        content: `-- Cek pengaturan saat ini
+SHOW VARIABLES LIKE 'binlog_format';
+SHOW VARIABLES LIKE 'binlog_row_image';
+
+-- Jika tersedia dan belum sesuai, atur agar data baris terkirim lengkap
+SET GLOBAL binlog_format = 'ROW';
+SET GLOBAL binlog_row_image = 'FULL';`,
+      },
+    ],
+    references: [
+      "PostgreSQL: gunakan REPLICA IDENTITY FULL pada tabel sumber CDC.",
+      "MySQL: gunakan binlog_format=ROW dan binlog_row_image=FULL.",
+      "MariaDB: gunakan row-based binlog dan, jika tersedia, binlog_row_image=FULL.",
+    ],
+  },
 ];
 
 const dbVisualMap: Record<string, { short: string; className: string }> = {

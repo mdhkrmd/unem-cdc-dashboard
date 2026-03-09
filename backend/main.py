@@ -4,6 +4,12 @@ from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
 from db_utils import get_connection, execute_query, fetch_table_data
 from urllib.parse import quote, urlparse
+from sink_registry import (
+    create_sink_target,
+    get_sink_target,
+    list_sink_targets,
+    update_sink_target,
+)
 import os
 
 app = FastAPI()
@@ -42,6 +48,15 @@ class ConnectorUpdateRequest(BaseModel):
     config: Dict[str, Any]
 
 
+class SinkTargetRequest(BaseModel):
+    name: str
+    deploymentMode: str
+    connectUrl: Optional[str] = None
+    bootstrapServers: Optional[str] = None
+    description: Optional[str] = None
+    isActive: bool = True
+
+
 def _kafka_connect_base_url(connect_url: Optional[str] = None) -> str:
     if connect_url and connect_url.strip():
         selected_url = connect_url.strip().rstrip("/")
@@ -66,6 +81,115 @@ def _kafka_connect_base_url(connect_url: Optional[str] = None) -> str:
     return selected_url
 
 
+def _normalize_connector_runtime_status(status_data: Dict[str, Any]) -> str:
+    state = "failed"
+    conn_state = status_data.get("connector", {}).get("state", "").upper()
+    tasks = status_data.get("tasks", [])
+
+    if conn_state == "RUNNING":
+        state = "running"
+        for task in tasks:
+            task_state = (task.get("state") or "").upper()
+            if task_state == "FAILED":
+                return "failed"
+            if task_state == "PAUSED":
+                state = "paused"
+    elif conn_state == "PAUSED":
+        state = "paused"
+    elif conn_state == "FAILED":
+        state = "failed"
+
+    return state
+
+
+def _fetch_sink_target_runtime(sink_target: Dict[str, Any]) -> Dict[str, Any]:
+    deployment_mode = sink_target.get("deploymentMode") or "managed_connect"
+    connect_url = sink_target.get("connectUrl")
+
+    base_result = {
+        **sink_target,
+        "endpointStatus": "unconfigured",
+        "connectorStatus": "not_managed",
+        "connectorCount": 0,
+        "mirrorConnectors": [],
+        "lastCheckedAt": None,
+        "statusMessage": "Sink target belum memakai Kafka Connect.",
+    }
+
+    if deployment_mode == "broker_only":
+        return base_result
+
+    if not connect_url:
+        return {
+            **base_result,
+            "connectorStatus": "connect_not_configured",
+            "statusMessage": "Kafka Connect URL belum dikonfigurasi.",
+        }
+
+    try:
+        import requests
+
+        base_url = _kafka_connect_base_url(connect_url)
+        response = requests.get(f"{base_url}/connectors", timeout=5)
+        response.raise_for_status()
+
+        connector_names = response.json()
+        mirror_connectors = []
+        overall_status = "not_found"
+
+        for name in connector_names:
+            status_resp = requests.get(f"{base_url}/connectors/{quote(name, safe='')}/status", timeout=5)
+            config_resp = requests.get(f"{base_url}/connectors/{quote(name, safe='')}/config", timeout=5)
+            if status_resp.status_code != 200 or config_resp.status_code != 200:
+                continue
+
+            status_data = status_resp.json()
+            config_data = config_resp.json()
+            connector_class = (config_data.get("connector.class") or "").lower()
+            if "mirror" not in connector_class:
+                continue
+
+            connector_status = _normalize_connector_runtime_status(status_data)
+            mirror_connectors.append(
+                {
+                    "name": name,
+                    "status": connector_status,
+                    "topics": config_data.get("topics") or config_data.get("topics.regex") or "-",
+                }
+            )
+
+        if mirror_connectors:
+            statuses = {item["status"] for item in mirror_connectors}
+            if "failed" in statuses:
+                overall_status = "failed"
+            elif "paused" in statuses:
+                overall_status = "paused"
+            elif statuses == {"running"}:
+                overall_status = "running"
+            else:
+                overall_status = "unknown"
+
+        return {
+            **sink_target,
+            "endpointStatus": "reachable",
+            "connectorStatus": overall_status,
+            "connectorCount": len(mirror_connectors),
+            "mirrorConnectors": mirror_connectors,
+            "lastCheckedAt": __import__("datetime").datetime.utcnow().isoformat() + "Z",
+            "statusMessage": "Status sink berhasil diambil dari Kafka Connect.",
+        }
+    except Exception as exc:
+        return {
+            **sink_target,
+            "endpointStatus": "unreachable",
+            "connectorStatus": "unknown",
+            "connectorCount": 0,
+            "mirrorConnectors": [],
+            "lastCheckedAt": __import__("datetime").datetime.utcnow().isoformat() + "Z",
+            "statusMessage": f"Gagal menghubungi Kafka Connect: {exc}",
+        }
+
+
 @app.post("/connect")
 def test_connection(request: ConnectionRequest):
     try:
@@ -74,6 +198,76 @@ def test_connection(request: ConnectionRequest):
         return {"message": "Connection successful"}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/sink-targets")
+def get_sink_targets():
+    try:
+        return [_fetch_sink_target_runtime(item) for item in list_sink_targets()]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/sink-targets/{sink_target_id}")
+def get_sink_target_detail(sink_target_id: str):
+    try:
+        return _fetch_sink_target_runtime(get_sink_target(sink_target_id))
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/sink-targets")
+def create_sink_target_endpoint(request: SinkTargetRequest):
+    try:
+        if request.deploymentMode not in {"managed_connect", "broker_only"}:
+            raise HTTPException(
+                status_code=400,
+                detail="deploymentMode harus managed_connect atau broker_only",
+            )
+
+        if request.deploymentMode == "managed_connect" and not (request.connectUrl or "").strip():
+            raise HTTPException(
+                status_code=400,
+                detail="connectUrl wajib diisi untuk managed_connect",
+            )
+
+        item = create_sink_target(request.model_dump())
+        return _fetch_sink_target_runtime(item)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.put("/sink-targets/{sink_target_id}")
+def update_sink_target_endpoint(sink_target_id: str, request: SinkTargetRequest):
+    try:
+        if request.deploymentMode not in {"managed_connect", "broker_only"}:
+            raise HTTPException(
+                status_code=400,
+                detail="deploymentMode harus managed_connect atau broker_only",
+            )
+
+        if request.deploymentMode == "managed_connect" and not (request.connectUrl or "").strip():
+            raise HTTPException(
+                status_code=400,
+                detail="connectUrl wajib diisi untuk managed_connect",
+            )
+
+        item = update_sink_target(sink_target_id, request.model_dump())
+        return _fetch_sink_target_runtime(item)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/table-data")
