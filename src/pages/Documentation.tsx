@@ -72,12 +72,17 @@ SHOW wal_level;
       },
       {
         title: "Grant privileges",
-        status: "optional",
+        status: "required",
         sql: `GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO debezium;
 GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO debezium;
 GRANT USAGE ON SCHEMA public TO debezium;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO debezium;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO debezium;`,
+      },
+      {
+        title: "Create publication",
+        status: "required",
+        sql: `CREATE PUBLICATION <nama_publikasi> FOR TABLE <schema.table>;`,
       },
       {
         title: "Jika Debezium membuat publication",

@@ -11,6 +11,28 @@ from sink_registry import (
     update_sink_target,
 )
 import os
+from pathlib import Path
+
+
+def _load_root_env() -> None:
+    root_env_path = Path(__file__).resolve().parent.parent / ".env"
+    if not root_env_path.exists():
+        return
+
+    for raw_line in root_env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if not key or key in os.environ:
+            continue
+
+        os.environ[key] = value.strip().strip('"').strip("'")
+
+
+_load_root_env()
 
 app = FastAPI()
 
@@ -62,7 +84,7 @@ def _kafka_connect_base_url(connect_url: Optional[str] = None) -> str:
         selected_url = connect_url.strip().rstrip("/")
     else:
         selected_url = os.getenv(
-            "KAFKA_CONNECT_URL", "http://76.13.198.32:8083"
+            "KAFKA_CONNECT_URL", "http://localhost:8083"
         ).rstrip("/")
 
     allowed_urls_raw = os.getenv("KAFKA_CONNECT_ALLOWED_URLS", "").strip()

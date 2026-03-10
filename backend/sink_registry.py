@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
@@ -12,6 +13,13 @@ BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 REGISTRY_PATH = DATA_DIR / "sink_targets.json"
 _REGISTRY_LOCK = Lock()
+LEGACY_SINK_CONNECT_URL = "http://76.13.198.32:18083"
+DEFAULT_SINK_CONNECT_URL = os.getenv("KAFKA_SINK_CONNECT_URL", LEGACY_SINK_CONNECT_URL).strip() or LEGACY_SINK_CONNECT_URL
+DEFAULT_SINK_BOOTSTRAP_SERVERS = os.getenv("KAFKA_SINK_BOOTSTRAP_SERVERS", "kafka-sink:29093").strip() or "kafka-sink:29093"
+
+
+def _default_sink_description(connect_url: str) -> str:
+    return f"Sink Kafka managed via {connect_url}"
 
 
 def _utc_now() -> str:
@@ -32,13 +40,29 @@ def _normalize_text(value: Optional[str]) -> Optional[str]:
 
 
 def _normalize_sink_target(item: Dict[str, Any]) -> Dict[str, Any]:
+    connect_url = _normalize_text(item.get("connectUrl"))
+    if connect_url == LEGACY_SINK_CONNECT_URL:
+        connect_url = DEFAULT_SINK_CONNECT_URL
+
+    bootstrap_servers = _normalize_text(item.get("bootstrapServers"))
+    if not bootstrap_servers:
+        bootstrap_servers = DEFAULT_SINK_BOOTSTRAP_SERVERS
+
+    description = _normalize_text(item.get("description"))
+    legacy_descriptions = {
+        _default_sink_description(LEGACY_SINK_CONNECT_URL),
+        "Sink Kafka managed via default runtime endpoint",
+    }
+    if not description or description in legacy_descriptions:
+        description = _default_sink_description(connect_url or DEFAULT_SINK_CONNECT_URL)
+
     return {
         "id": item.get("id") or uuid4().hex,
         "name": (item.get("name") or "").strip(),
         "deploymentMode": item.get("deploymentMode") or "managed_connect",
-        "connectUrl": _normalize_text(item.get("connectUrl")),
-        "bootstrapServers": _normalize_text(item.get("bootstrapServers")),
-        "description": _normalize_text(item.get("description")),
+        "connectUrl": connect_url,
+        "bootstrapServers": bootstrap_servers,
+        "description": description,
         "isActive": bool(item.get("isActive", True)),
         "createdAt": item.get("createdAt") or _utc_now(),
         "updatedAt": _utc_now(),
