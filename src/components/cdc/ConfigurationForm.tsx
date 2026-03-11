@@ -131,6 +131,12 @@ const fieldHoverDocs: Record<string, string> = {
   "transforms.rename.renames": "Daftar rename field dalam format lama:baru dipisah koma.",
   "transforms.rename.blacklist": "Daftar field value yang dihapus (nama lama).",
   "transforms.rename.exclude": "Daftar field value yang dihapus (nama baru).",
+  "transforms.unwrap.type": "SMT untuk mengekstrak payload Debezium agar sink menerima row final, bukan envelope before/after/source.",
+  "transforms.unwrap.drop.tombstones": "Jika true, tombstone record dari Debezium dibuang agar sink tidak mencoba menulis record kosong.",
+  "transforms.unwrap.delete.tombstone.handling.mode": "Menentukan cara menangani tombstone delete setelah proses unwrap.",
+  "transforms.unwrap.delete.handling.mode": "Menentukan representasi event delete setelah unwrap, misalnya rewrite agar tetap berbentuk record.",
+  "transforms.unwrap.add.fields": "Daftar metadata Debezium tambahan yang ikut dibawa ke output hasil unwrap, misalnya op.",
+  "transforms.unwrap.add.fields.prefix": "Prefix untuk field tambahan hasil unwrap. Kosong berarti nama field dipakai apa adanya.",
   "openlineage.integration.enabled": "Aktif/nonaktif integrasi OpenLineage pada connector.",
   "openlineage.integration.config.file.path": "Path file konfigurasi OpenLineage di dalam container Connect.",
   "openlineage.integration.job.namespace": "Namespace job lineage agar grouping lineage antar connector rapi.",
@@ -869,7 +875,13 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       "key.converter.schemas.enable": "true",
       "value.converter": "org.apache.kafka.connect.json.JsonConverter",
       "value.converter.schemas.enable": "true",
-      transforms: "rename",
+      transforms: "unwrap,rename",
+      "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
+      "transforms.unwrap.drop.tombstones": "true",
+      "transforms.unwrap.delete.tombstone.handling.mode": "rewrite",
+      "transforms.unwrap.delete.handling.mode": "rewrite",
+      "transforms.unwrap.add.fields": "op",
+      "transforms.unwrap.add.fields.prefix": "",
       "transforms.rename.type": "org.apache.kafka.connect.transforms.ReplaceField$Value",
       "transforms.rename.renames": "op:action_code",
       "transforms.rename.blacklist": "__deleted",
@@ -919,6 +931,24 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       { key: "value.converter", label: "Value Converter", required: false },
       { key: "value.converter.schemas.enable", label: "Value Converter Schemas Enable", required: false },
       { key: "transforms", label: "Transforms", required: false },
+      { key: "transforms.unwrap.type", label: "Transforms Unwrap Type", required: false },
+      { key: "transforms.unwrap.drop.tombstones", label: "Transforms Unwrap Drop Tombstones", required: false },
+      {
+        key: "transforms.unwrap.delete.tombstone.handling.mode",
+        label: "Transforms Unwrap Delete Tombstone Handling Mode",
+        required: false,
+      },
+      {
+        key: "transforms.unwrap.delete.handling.mode",
+        label: "Transforms Unwrap Delete Handling Mode",
+        required: false,
+      },
+      { key: "transforms.unwrap.add.fields", label: "Transforms Unwrap Add Fields", required: false },
+      {
+        key: "transforms.unwrap.add.fields.prefix",
+        label: "Transforms Unwrap Add Fields Prefix",
+        required: false,
+      },
       { key: "transforms.rename.type", label: "Transforms Rename Type", required: false },
       { key: "transforms.rename.renames", label: "Transforms Rename Rules", required: false },
       { key: "transforms.rename.blacklist", label: "Transforms Rename Blacklist", required: false },
@@ -1015,6 +1045,10 @@ const shouldUseDefaultValue = (field: FieldDefinition, isOptionalField: boolean)
 
   return field.key === "connector.class" || field.key === "tasks.max";
 };
+
+const allowEmptyStringConfigKeys = new Set<string>([
+  "transforms.unwrap.add.fields.prefix",
+]);
 
 export function ConfigurationForm({
   side,
@@ -1250,7 +1284,9 @@ export function ConfigurationForm({
       name: targetConnectorName,
       config: Object.fromEntries(
         [...Object.entries(preservedConfig), ...Object.entries(config)].filter(
-          ([key, value]) => key !== "name" && value.trim() !== ""
+          ([key, value]) =>
+            key !== "name" &&
+            (value.trim() !== "" || allowEmptyStringConfigKeys.has(key))
         )
       ),
     };

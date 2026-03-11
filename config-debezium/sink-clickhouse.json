@@ -3,8 +3,8 @@
     "config": {
         "connector.class": "com.clickhouse.kafka.connect.ClickHouseSinkConnector",
         "tasks.max": "1",
-        "topics": "b2b_v4.public.dataset_aggregated_apn_counter",
-        "topic2TableMap": "b2b_v4.public.dataset_aggregated_apn_counter=cdc_dataset_aggregated_apn_counter",
+        "topics": "b2b_v5.public.dataset_aggregated_apn_counter",
+        "topic2TableMap": "b2b_v5.public.dataset_aggregated_apn_counter=cdc_dataset_aggregated_apn_counter",
         "clickhouse.table.name.format": "cdc_dataset_aggregated_apn_counter",
         "hostname": "76.13.198.32",
         "port": "8123",
