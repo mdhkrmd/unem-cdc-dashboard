@@ -4,5 +4,6 @@ psycopg2-binary==2.9.10
 mysql-connector-python==9.4.0
 pymssql==2.3.7
 requests==2.32.5
+fastmcp==3.1.0
 oracledb
 clickhouse-connect

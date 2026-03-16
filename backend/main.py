@@ -4,6 +4,9 @@ from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
 from db_utils import get_connection, execute_query, fetch_table_data
 from urllib.parse import quote, urlparse
+from ai_service import run_chat_completion
+from ai_tools import build_tool_definitions
+from env_utils import load_root_env
 from sink_registry import (
     create_sink_target,
     get_sink_target,
@@ -11,28 +14,10 @@ from sink_registry import (
     update_sink_target,
 )
 import os
-from pathlib import Path
+from datetime import datetime, UTC
 
 
-def _load_root_env() -> None:
-    root_env_path = Path(__file__).resolve().parent.parent / ".env"
-    if not root_env_path.exists():
-        return
-
-    for raw_line in root_env_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-
-        key, value = line.split("=", 1)
-        key = key.strip()
-        if not key or key in os.environ:
-            continue
-
-        os.environ[key] = value.strip().strip('"').strip("'")
-
-
-_load_root_env()
+load_root_env()
 
 app = FastAPI()
 
@@ -77,6 +62,17 @@ class SinkTargetRequest(BaseModel):
     bootstrapServers: Optional[str] = None
     description: Optional[str] = None
     isActive: bool = True
+
+
+class ChatMessageRequest(BaseModel):
+    role: str
+    content: str
+
+
+class AIChatRequest(BaseModel):
+    messages: List[ChatMessageRequest]
+    model: Optional[str] = None
+    connectUrl: Optional[str] = None
 
 
 def _kafka_connect_base_url(connect_url: Optional[str] = None) -> str:
@@ -138,6 +134,8 @@ def _fetch_sink_target_runtime(sink_target: Dict[str, Any]) -> Dict[str, Any]:
         "statusMessage": "Sink target belum memakai Kafka Connect.",
     }
 
+    checked_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
     if deployment_mode == "broker_only":
         return base_result
 
@@ -197,7 +195,7 @@ def _fetch_sink_target_runtime(sink_target: Dict[str, Any]) -> Dict[str, Any]:
             "connectorStatus": overall_status,
             "connectorCount": len(mirror_connectors),
             "mirrorConnectors": mirror_connectors,
-            "lastCheckedAt": __import__("datetime").datetime.utcnow().isoformat() + "Z",
+            "lastCheckedAt": checked_at,
             "statusMessage": "Status sink berhasil diambil dari Kafka Connect.",
         }
     except Exception as exc:
@@ -207,7 +205,7 @@ def _fetch_sink_target_runtime(sink_target: Dict[str, Any]) -> Dict[str, Any]:
             "connectorStatus": "unknown",
             "connectorCount": 0,
             "mirrorConnectors": [],
-            "lastCheckedAt": __import__("datetime").datetime.utcnow().isoformat() + "Z",
+            "lastCheckedAt": checked_at,
             "statusMessage": f"Gagal menghubungi Kafka Connect: {exc}",
         }
 
@@ -658,6 +656,36 @@ def restart_connector(connector_name: str, connect_url: Optional[str] = None):
             result["data"] = response_payload
 
         return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/ai/tools")
+def get_ai_tools():
+    return {
+        "tools": build_tool_definitions(),
+        "mode": "read_only_and_advisory",
+    }
+
+
+@app.post("/ai/chat")
+def chat_with_assistant(request: AIChatRequest):
+    if not request.messages:
+        raise HTTPException(status_code=400, detail="messages wajib diisi")
+
+    try:
+        connect_base_url = _kafka_connect_base_url(request.connectUrl)
+        result = run_chat_completion(
+            user_messages=[item.model_dump() for item in request.messages],
+            connect_base_url=connect_base_url,
+            model=request.model,
+        )
+        return {
+            **result,
+            "mode": "read_only_and_advisory",
+        }
     except HTTPException:
         raise
     except Exception as e:

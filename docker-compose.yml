@@ -5,6 +5,10 @@ services:
       dockerfile: backend/Dockerfile
     environment:
       KAFKA_CONNECT_URL: ${KAFKA_CONNECT_URL:-http://76.13.198.32:8083}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL_CHAT: ${OPENROUTER_MODEL_CHAT:-meta-llama/llama-3.3-70b-instruct}
+      OPENROUTER_HTTP_REFERER: ${OPENROUTER_HTTP_REFERER:-}
+      OPENROUTER_X_TITLE: ${OPENROUTER_X_TITLE:-CDC Dashboard Assistant}
     restart: unless-stopped
 
   frontend:

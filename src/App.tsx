@@ -4,6 +4,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { ChatAssistantPopup } from "@/components/cdc/ChatAssistantPopup";
 import Index from "./pages/Index";
 import DataLineage from "./pages/DataLineage";
 import Documentation from "./pages/Documentation";
@@ -24,6 +25,7 @@ const App = () => (
             <Route path="/documentation" element={<Documentation />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
+          <ChatAssistantPopup />
         </BrowserRouter>
       </TooltipProvider>
     </QueryClientProvider>
