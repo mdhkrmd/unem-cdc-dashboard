@@ -1,8 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bot, Loader2, MessageCircle, Send, Sparkles, Square, Trash2, Wrench } from "lucide-react";
+import { Bot, ChevronDown, Loader2, MessageCircle, Send, Sparkles, Square, Trash2, Wrench } from "lucide-react";
 
 import { sendAssistantChat, type AssistantChatMessage, type AssistantToolInvocation } from "@/lib/ai";
 import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   Dialog,
   DialogContent,
@@ -112,6 +117,7 @@ export function ChatAssistantPopup() {
   const [draft, setDraft] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isQuickPromptsOpen, setIsQuickPromptsOpen] = useState(false);
   const [lastTools, setLastTools] = useState<AssistantToolInvocation[]>(() => {
     const stored = readStoredChatState();
     return stored?.lastTools ?? [];
@@ -270,26 +276,44 @@ export function ChatAssistantPopup() {
           </div>
         </DialogHeader>
 
-        <div className="border-b border-border px-5 py-3">
-          <div className="mb-2 text-xs font-medium text-muted-foreground">
-            Quick prompts
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {quickPrompts.map((prompt) => (
-              <Button
-                key={prompt}
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-auto whitespace-normal rounded-full px-3 py-1 text-left text-xs"
-                onClick={() => void handleSubmit(prompt)}
-                disabled={isSubmitting}
-              >
-                {prompt}
-              </Button>
-            ))}
-          </div>
-        </div>
+        <Collapsible
+          open={isQuickPromptsOpen}
+          onOpenChange={setIsQuickPromptsOpen}
+          className="border-b border-border px-5 py-3"
+        >
+          <CollapsibleTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              className="flex w-full items-center justify-between rounded-lg px-2 py-2 text-xs font-medium text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+            >
+              <span>Quick prompts</span>
+              <ChevronDown
+                className={cn(
+                  "h-4 w-4 transition-transform",
+                  isQuickPromptsOpen && "rotate-180",
+                )}
+              />
+            </Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="pt-3">
+            <div className="flex flex-wrap gap-2">
+              {quickPrompts.map((prompt) => (
+                <Button
+                  key={prompt}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-auto whitespace-normal rounded-full px-3 py-1 text-left text-xs"
+                  onClick={() => void handleSubmit(prompt)}
+                  disabled={isSubmitting}
+                >
+                  {prompt}
+                </Button>
+              ))}
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
 
         <ScrollArea
           className="min-h-0 flex-1 bg-muted/20"
