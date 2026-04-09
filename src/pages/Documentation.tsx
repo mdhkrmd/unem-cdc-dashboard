@@ -12,6 +12,12 @@ type CDCGuidanceItem = {
   title: string;
   description: string;
   bullets: string[];
+  comparisonTable?: {
+    leftTitle: string;
+    rightTitle: string;
+    rows: { left: string; right: string }[];
+    note?: string[];
+  };
   codeTitle?: string;
   code?: string;
   codeBlocks?: { title: string; language: string; content: string }[];
@@ -310,21 +316,30 @@ SHOW GRANTS FOR cdc_user;`,
   {
     id: "citus",
     title: "Citus",
-    summary: "Untuk mengaktifkan fitur CDC pada Citus, tambahkan parameter CDC di konfigurasi PostgreSQL.",
+    summary: "Untuk mengaktifkan fitur CDC pada Citus, terapkan konfigurasi PostgreSQL di semua node Citus: coordinator dan seluruh worker.",
     steps: [
-      "Buka file postgresql.conf pada node/database Citus yang digunakan.",
-      "Tambahkan parameter CDC Citus di bawah ini.",
-      "Pastikan layanan PostgreSQL di-reload/restart sesuai prosedur environment.",
+      "Terapkan konfigurasi CDC pada semua node Citus, bukan hanya satu node: coordinator dan seluruh worker.",
+      "Konfigurasi bisa dilakukan lewat ALTER SYSTEM atau dengan mengubah postgresql.conf secara langsung.",
+      "Setelah parameter diubah, PostgreSQL harus direstart agar konfigurasi aktif. Reload saja tidak cukup untuk perubahan ini.",
     ],
     blocks: [
       {
-        title: "Aktifkan CDC pada Citus (postgresql.conf)",
+        title: "Aktifkan CDC pada Citus (ALTER SYSTEM, jalankan di semua node)",
         status: "required",
-        sql: `citus.enable_change_data_capture='on'`,
+        sql: `ALTER SYSTEM SET wal_level = 'logical';
+ALTER SYSTEM SET citus.enable_change_data_capture = 'on';`,
+      },
+      {
+        title: "Aktifkan CDC pada Citus (postgresql.conf, di semua node)",
+        status: "required",
+        sql: `wal_level = 'logical'
+citus.enable_change_data_capture = 'on'`,
       },
     ],
     notes: [
-      "Untuk mengaktifkan fitur CDC pada citus, perlu dilakukan perubahan pada postgresql.conf dengan menambahkan citus.enable_change_data_capture='on'.",
+      "Konfigurasi ini harus diterapkan konsisten di semua node Citus, termasuk coordinator dan seluruh worker.",
+      "Jika ingin lebih cepat, perubahan bisa langsung dilakukan di postgresql.conf daripada menjalankan ALTER SYSTEM satu per satu.",
+      "Perubahan wal_level dan citus.enable_change_data_capture baru berlaku setelah PostgreSQL restart, sehingga restart bersifat wajib.",
     ],
   },
 ];
@@ -775,6 +790,149 @@ SET GLOBAL binlog_row_image = 'FULL';`,
       "MariaDB: gunakan row-based binlog dan, jika tersedia, binlog_row_image=FULL.",
     ],
   },
+  {
+    id: "clickhouse-mergetree-vs-replacingmergetree",
+    title: "7) MergeTree vs ReplacingMergeTree",
+    description:
+      "Saat event CDC masuk ke ClickHouse, setiap perubahan data bisa tercatat sebagai baris baru. Karena itu, pilihan engine tabel akan memengaruhi apakah data di sink ingin dipertahankan sebagai histori lengkap atau lebih difokuskan ke versi terbaru per id.",
+    bullets: [],
+    comparisonTable: {
+      leftTitle: "MergeTree",
+      rightTitle: "ReplacingMergeTree",
+      rows: [
+        {
+          left: "Menyimpan semua event apa adanya.",
+          right: "Membantu merapikan beberapa versi data dengan key yang sama.",
+        },
+        {
+          left: "Cocok untuk audit trail dan histori penuh.",
+          right: "Cocok untuk melihat kondisi data paling baru.",
+        },
+        {
+          left: "Satu id bisa muncul berkali-kali.",
+          right: "Satu id bisa terlihat lebih ringkas setelah proses merge.",
+        },
+        {
+          left: "Lebih mudah untuk analisis jejak perubahan.",
+          right: "Lebih mudah untuk pembacaan hasil akhir atau current state.",
+        },
+        {
+          left: "Versi lama tetap tersimpan.",
+          right: "Versi lama bisa tergantikan oleh versi terbaru.",
+        },
+      ],
+      note: [
+        "ReplacingMergeTree tidak selalu langsung merapikan baris saat data masuk.",
+        "Hasil yang lebih rapi biasanya terlihat setelah merge berjalan atau saat query menggunakan FINAL.",
+      ],
+    },
+    codeBlocks: [
+      {
+        title: "Contoh query CREATE TABLE (MergeTree)",
+        language: "sql",
+        content: `CREATE TABLE clickhouse_cdc.reference_ds_test
+(
+    id UInt64,
+    activity Nullable(String),
+    username Nullable(String),
+    timestamp Int64,
+    action_code LowCardinality(String),
+    gyterminatefailure Nullable(Float64),
+    action String MATERIALIZED multiIf(
+        action_code = 'c', 'create',
+        action_code = 'u', 'update',
+        action_code = 'd', 'delete',
+        action_code = 'r', 'read',
+        ''
+    ),
+    is_deleted UInt8 MATERIALIZED (action_code = 'd'),
+    is_updated UInt8 MATERIALIZED (action_code = 'u')
+)
+ENGINE = MergeTree(timestamp)
+ORDER BY id;`,
+      },
+      {
+        title: "Gambaran event CDC dan hasil di sink",
+        language: "text",
+        content: `Event CDC yang masuk
+
+| urutan | id | username | activity | action_code | arti event                |
+|-------:|---:|----------|----------|-------------|---------------------------|
+|      1 |  1 | andi     | login    | c           | data awal dibuat          |
+|      2 |  1 | andi     | logout   | u           | activity berubah          |
+|      3 |  1 | andi     | logout   | d           | data dihapus dari source  |
+
+Jika memakai MergeTree
+
+| id | username | activity | action_code | kondisi di sink                          |
+|---:|----------|----------|-------------|------------------------------------------|
+|  1 | andi     | login    | c           | versi insert tetap ada                   |
+|  1 | andi     | logout   | u           | versi update ikut tersimpan              |
+|  1 | andi     | logout   | d           | event delete juga tersimpan sebagai row  |
+
+Kesimpulan:
+MergeTree menyimpan histori apa adanya. Hasilnya lengkap, tetapi satu id bisa muncul beberapa kali karena semua event tetap disimpan.
+
+Jika memakai ReplacingMergeTree
+
+| id | username | activity | action_code | kondisi yang diharapkan untuk pembacaan |
+|---:|----------|----------|-------------|-----------------------------------------|
+|  1 | andi     | logout   | d atau u    | versi terbaru yang diprioritaskan       |
+
+Kesimpulan:
+ReplacingMergeTree membantu merapikan banyak versi data menjadi satu versi terbaru per id.
+Ini lebih mudah dibaca client jika tujuan utamanya adalah melihat kondisi data terakhir, bukan seluruh riwayat perubahan.`,
+      },
+    ],
+    references: [
+      "MergeTree lebih cocok untuk histori event CDC yang ingin disimpan lengkap.",
+      "ReplacingMergeTree lebih cocok untuk kebutuhan tabel sink yang ingin terlihat seperti current state.",
+      "Jika client melihat data ganda di ClickHouse, cek dulu apakah tabel sink memang memakai MergeTree biasa.",
+    ],
+  },
+  {
+    id: "connector-cli-configuration",
+    title: "8) Konfigurasi Connector melalui CLI",
+    description:
+      "Selain melalui UI, connector Kafka Connect juga bisa dikelola langsung dari terminal atau CLI. Pendekatan ini biasanya dipakai saat ingin cek cepat, deploy ulang connector, atau melakukan tindakan operasional tanpa membuka dashboard.",
+    bullets: [
+      "CLI cocok dipakai untuk melihat daftar connector, memeriksa konfigurasi, mengecek status, membuat connector baru, dan menghapus connector yang sudah tidak dipakai.",
+      "Pastikan host dan port Kafka Connect disesuaikan dengan environment yang sedang digunakan, karena tiap server bisa memakai endpoint yang berbeda.",
+      "Gunakan file JSON connector yang sudah disiapkan agar proses POST lebih rapi dan mengurangi risiko salah format saat deploy.",
+    ],
+    codeBlocks: [
+      {
+        title: "Perintah CLI yang paling sering dipakai",
+        language: "bash",
+        content: `# 1. Lihat daftar connector
+curl -s 'http://<IP Kafka Connect>:<Port>/connectors' | jq .
+
+# 2. Lihat konfigurasi connector tertentu
+curl -s 'http://<IP Kafka Connect>:<Port>/connectors/postgres-source-connector/config' | jq .
+
+# 3. Lihat status connector
+curl -s 'http://<IP Kafka Connect>:<Port>/connectors/postgres-source-connector/status' | jq .
+
+# 4. Buat connector baru dari file JSON
+curl -X POST http://<IP Kafka Connect>:<Port>/connectors \
+  -H "Content-Type: application/json" \
+  -d @sink-clickhouse.json
+
+# 5. Hapus connector
+curl -X DELETE 'http://<IP Kafka Connect>:<Port>/connectors/<connector_name>'
+
+# 6. Pause, resume, atau restart connector
+curl -X PUT 'http://<IP Kafka Connect>:<Port>/connectors/postgres-sink-connector/pause'
+curl -X PUT 'http://<IP Kafka Connect>:<Port>/connectors/postgres-sink-connector/resume'
+curl -X POST 'http://<IP Kafka Connect>:<Port>/connectors/<connector_name>/restart'`,
+      },
+    ],
+    references: [
+      "Secara fungsi, CLI ini melengkapi UI: operasi yang sama bisa dilakukan lewat terminal saat dibutuhkan.",
+      "Untuk membuat connector baru, file JSON seperti sink-clickhouse.json atau sink-mariadb.json bisa dipakai langsung saat POST.",
+      "Jika ingin aman, biasakan cek config dan status connector lebih dulu sebelum melakukan delete, pause, atau restart.",
+    ],
+  },
 ];
 
 const dbVisualMap: Record<string, { short: string; className: string }> = {
@@ -1148,14 +1306,54 @@ const Documentation = () => {
                     <p className="text-sm leading-6 text-muted-foreground">{item.description}</p>
                   </div>
 
-                  <ul className="mt-3 space-y-1.5 text-sm leading-6 text-muted-foreground">
-                    {item.bullets.map((bullet) => (
-                      <li key={bullet} className="flex items-start gap-2">
-                        <span className="mt-2 h-1.5 w-1.5 rounded-full bg-primary" />
-                        <span>{bullet}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  {item.bullets.length ? (
+                    <ul className="mt-3 space-y-1.5 text-sm leading-6 text-muted-foreground">
+                      {item.bullets.map((bullet) => (
+                        <li key={bullet} className="flex items-start gap-2">
+                          <span className="mt-2 h-1.5 w-1.5 rounded-full bg-primary" />
+                          <span>{bullet}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+
+                  {item.comparisonTable ? (
+                    <div className="mt-4 overflow-hidden rounded-lg border border-border/80 bg-background/70">
+                      <div className="overflow-x-auto">
+                        <table className="min-w-full text-sm text-muted-foreground">
+                          <thead className="bg-muted/40 text-foreground">
+                            <tr>
+                              <th className="border-b border-border/80 px-4 py-3 text-left font-semibold">
+                                {item.comparisonTable.leftTitle}
+                              </th>
+                              <th className="border-b border-border/80 px-4 py-3 text-left font-semibold">
+                                {item.comparisonTable.rightTitle}
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {item.comparisonTable.rows.map((row) => (
+                              <tr key={`${row.left}-${row.right}`} className="align-top">
+                                <td className="border-b border-border/70 px-4 py-3 leading-6">{row.left}</td>
+                                <td className="border-b border-border/70 px-4 py-3 leading-6">{row.right}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {item.comparisonTable.note?.length ? (
+                        <div className="border-t border-border/80 bg-muted/20 px-4 py-3">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-foreground">Catatan</p>
+                          <ul className="mt-1.5 space-y-1 text-sm leading-6 text-muted-foreground">
+                            {item.comparisonTable.note.map((note) => (
+                              <li key={note}>- {note}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
 
                   {item.code ? (
                     <div className="mt-4 space-y-2">

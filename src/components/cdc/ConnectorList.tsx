@@ -49,7 +49,6 @@ import {
 } from "@/components/ui/select";
 import { ConfigurationForm } from "./ConfigurationForm";
 import { KafkaSinkConfigurationForm } from "./KafkaSinkConfigurationForm";
-import { FlattenTopicConfigurationForm } from "./FlattenTopicConfigurationForm";
 import { DatabaseTypeLabel } from "./DatabaseTypeIcon";
 import { type Connector } from "@/lib/mock-data";
 import { apiUrl } from "@/lib/api";
@@ -713,15 +712,26 @@ export function ConnectorList() {
               Add Connector
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>Add New Connector</DialogTitle>
-            </DialogHeader>
+            <DialogContent className="max-w-4xl">
+              <DialogHeader>
+                <DialogTitle>Add New Connector</DialogTitle>
+              </DialogHeader>
             <Tabs defaultValue="source" className="w-full">
-              <TabsList className="grid w-full grid-cols-2">
+              <TabsList className="grid w-full grid-cols-3">
+                <TabsTrigger value="source-flat">Source Configuration Flat JSON</TabsTrigger>
                 <TabsTrigger value="source">Source Configuration</TabsTrigger>
                 <TabsTrigger value="sink">Sink Configuration</TabsTrigger>
               </TabsList>
+              <TabsContent value="source-flat">
+                <ConfigurationForm
+                  side="source"
+                  variant="flat"
+                  onSuccess={() => {
+                    fetchConnectors();
+                    setIsAddConnectorOpen(false);
+                  }}
+                />
+              </TabsContent>
               <TabsContent value="source">
                 <ConfigurationForm
                   side="source"
@@ -1050,14 +1060,6 @@ export function ConnectorList() {
           </TableBody>
         </Table>
       </div>
-
-      <FlattenTopicConfigurationForm
-        connectors={connectors}
-        onSuccess={() => {
-          fetchConnectors();
-        }}
-      />
-
       <div className="mt-8">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>

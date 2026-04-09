@@ -23,6 +23,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 
 interface ConfigurationFormProps {
   side: "source" | "sink";
+  variant?: "default" | "flat";
   onSuccess?: () => void;
   mode?: "add" | "edit";
   connectorName?: string;
@@ -137,6 +138,8 @@ const fieldHoverDocs: Record<string, string> = {
   "transforms.unwrap.delete.handling.mode": "Menentukan representasi event delete setelah unwrap, misalnya rewrite agar tetap berbentuk record.",
   "transforms.unwrap.add.fields": "Daftar metadata Debezium tambahan yang ikut dibawa ke output hasil unwrap, misalnya op.",
   "transforms.unwrap.add.fields.prefix": "Prefix untuk field tambahan hasil unwrap. Kosong berarti nama field dipakai apa adanya.",
+  "transforms.flatten.type": "SMT Flatten untuk meratakan struktur nested JSON menjadi field yang lebih sederhana.",
+  "transforms.flatten.delimiter": "Pemisah nama field hasil flatten, misalnya _ atau .",
   "openlineage.integration.enabled": "Aktif/nonaktif integrasi OpenLineage pada connector.",
   "openlineage.integration.config.file.path": "Path file konfigurasi OpenLineage di dalam container Connect.",
   "openlineage.integration.job.namespace": "Namespace job lineage agar grouping lineage antar connector rapi.",
@@ -555,6 +558,60 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
     ],
   },
 };
+
+const flatTransformOptionalFields: FieldDefinition[] = [
+  { key: "transforms.flatten.type", label: "Transforms Flatten Type", required: false },
+  { key: "transforms.flatten.delimiter", label: "Transforms Flatten Delimiter", required: false },
+  { key: "key.converter", label: "Key Converter", required: false },
+  { key: "value.converter", label: "Value Converter", required: false },
+  { key: "key.converter.schemas.enable", label: "Key Converter Schemas Enable", required: false },
+  { key: "value.converter.schemas.enable", label: "Value Converter Schemas Enable", required: false },
+];
+
+const addFlatSuffix = (value: string) => {
+  const clean = value.trim();
+  if (!clean) return clean;
+  if (clean.endsWith("flat")) return clean;
+  return `${clean}flat`;
+};
+
+const addConnectorFlatSuffix = (value: string) => {
+  const clean = value.trim();
+  if (!clean) return clean;
+  if (clean.endsWith("-flat")) return clean;
+  return `${clean}-flat`;
+};
+
+const mergeOptionalFields = (...fieldGroups: FieldDefinition[][]) => {
+  const seen = new Set<string>();
+  return fieldGroups.flat().filter((field) => {
+    if (seen.has(field.key)) return false;
+    seen.add(field.key);
+    return true;
+  });
+};
+
+const createFlatSourceSchema = (schema: FormSchema): FormSchema => ({
+  ...schema,
+  defaults: {
+    ...schema.defaults,
+    name: addConnectorFlatSuffix(schema.defaults.name || ""),
+    transforms: "openlineage,flatten",
+    "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
+    "transforms.flatten.type": "org.apache.kafka.connect.transforms.Flatten$Value",
+    "transforms.flatten.delimiter": ".",
+    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "key.converter.schemas.enable": "false",
+    "value.converter.schemas.enable": "false",
+    "topic.prefix": addFlatSuffix(schema.defaults["topic.prefix"] || ""),
+  },
+  optionalFields: mergeOptionalFields(schema.optionalFields, flatTransformOptionalFields),
+});
+
+const flatSourceSchemas: Record<SourceDbType, FormSchema> = Object.fromEntries(
+  Object.entries(sourceSchemas).map(([key, schema]) => [key, createFlatSourceSchema(schema)])
+) as Record<SourceDbType, FormSchema>;
 
 const sharedSinkEssentialFields: FieldDefinition[] = [
   { key: "name", label: "Nama Connector", required: true },
@@ -1052,6 +1109,7 @@ const allowEmptyStringConfigKeys = new Set<string>([
 
 export function ConfigurationForm({
   side,
+  variant = "default",
   onSuccess,
   mode = "add",
   connectorName,
@@ -1063,7 +1121,8 @@ export function ConfigurationForm({
   const getSchema = (dbType: DbType): FormSchema => {
     if (isSource) {
       const sourceType = dbType === "clickhouse" ? "mysql" : dbType;
-      return sourceSchemas[sourceType as SourceDbType];
+      const schemaMap = variant === "flat" ? flatSourceSchemas : sourceSchemas;
+      return schemaMap[sourceType as SourceDbType];
     }
     return sinkSchemas[dbType];
   };
@@ -1082,7 +1141,9 @@ export function ConfigurationForm({
 
   const allKnownFieldKeys = useMemo(() => {
     const keys = new Set<string>(["name"]);
-    const schemaValues = isSource ? Object.values(sourceSchemas) : Object.values(sinkSchemas);
+    const schemaValues = isSource
+      ? Object.values(variant === "flat" ? flatSourceSchemas : sourceSchemas)
+      : Object.values(sinkSchemas);
 
     schemaValues.forEach((schema) => {
       Object.keys(schema.defaults).forEach((key) => keys.add(key));
@@ -1091,7 +1152,7 @@ export function ConfigurationForm({
     });
 
     return keys;
-  }, [isSource]);
+  }, [isSource, variant]);
 
   const buildConfig = (dbType: DbType, previousConfig?: Record<string, string>) => {
     const schema = getSchema(dbType);
@@ -1355,10 +1416,14 @@ export function ConfigurationForm({
         </div>
         <div>
           <h3 className="font-semibold text-foreground">
-            {mode === "edit" ? "Edit" : "Add"} {isSource ? "Source" : "Sink"} Configuration
+            {mode === "edit" ? "Edit" : "Add"} {isSource ? (variant === "flat" ? "Source Flat JSON" : "Source") : "Sink"} Configuration
           </h3>
           <p className="text-xs text-muted-foreground">
-            {isSource ? "Konfigurasi Debezium connector" : "Konfigurasi JDBC sink connector"}
+            {isSource
+              ? variant === "flat"
+                ? "Konfigurasi Debezium source connector dengan output flatten JSON"
+                : "Konfigurasi Debezium connector"
+              : "Konfigurasi JDBC sink connector"}
           </p>
         </div>
       </div>
