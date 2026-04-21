@@ -158,3 +158,13 @@ def get_sink_target(sink_target_id: str) -> Dict[str, Any]:
         if item["id"] == sink_target_id:
             return item
     raise KeyError("Sink target tidak ditemukan")
+
+
+def delete_sink_target(sink_target_id: str) -> None:
+    items = load_sink_targets()
+    remaining_items = [item for item in items if item["id"] != sink_target_id]
+
+    if len(remaining_items) == len(items):
+        raise KeyError("Sink target tidak ditemukan")
+
+    save_sink_targets(remaining_items)

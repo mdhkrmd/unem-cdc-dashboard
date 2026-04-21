@@ -236,3 +236,82 @@ def fetch_table_data(
     finally:
         if conn:
             conn.close()
+
+
+def fetch_table_columns(
+    config: Dict[str, Any], schema: Optional[str], table: str
+) -> List[str]:
+    conn = None
+    try:
+        conn = get_connection(config)
+        db_type = str(config.get("type") or "")
+        safe_table = (table or "").strip()
+        safe_schema = (schema or "").strip() or None
+
+        if not safe_table:
+            raise ValueError("Table name is required")
+
+        if db_type == "ClickHouse":
+            table_name = _sanitize_identifier(safe_table, db_type)
+            schema_name = _sanitize_identifier(safe_schema, db_type) if safe_schema else None
+            qualified_name = f"{schema_name}.{table_name}" if schema_name else table_name
+            clickhouse_query = getattr(conn, "query")
+            result = clickhouse_query(f"DESCRIBE TABLE {qualified_name}")
+            return [str(row[0]) for row in (result.result_rows or [])]
+
+        cursor = conn.cursor()
+
+        if db_type in {"MySQL", "MariaDB"}:
+            database_name = safe_schema or str(config.get("database") or "").strip()
+            cursor.execute(
+                """
+                SELECT COLUMN_NAME
+                FROM information_schema.columns
+                WHERE table_schema = %s AND table_name = %s
+                ORDER BY ordinal_position
+                """,
+                (database_name, safe_table),
+            )
+        elif db_type == "PostgreSQL":
+            cursor.execute(
+                """
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema = %s AND table_name = %s
+                ORDER BY ordinal_position
+                """,
+                (safe_schema or "public", safe_table),
+            )
+        elif db_type == "SQL Server":
+            cursor.execute(
+                """
+                SELECT COLUMN_NAME
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s
+                ORDER BY ORDINAL_POSITION
+                """,
+                (safe_schema or "dbo", safe_table),
+            )
+        elif db_type == "Oracle":
+            cursor.execute(
+                """
+                SELECT COLUMN_NAME
+                FROM ALL_TAB_COLUMNS
+                WHERE OWNER = :owner AND TABLE_NAME = :table_name
+                ORDER BY COLUMN_ID
+                """,
+                {
+                    "owner": (safe_schema or str(config.get("username") or "")).upper(),
+                    "table_name": safe_table.upper(),
+                },
+            )
+        else:
+            return []
+
+        rows = cursor.fetchall() or []
+        return [str(row[0]) for row in rows]
+    except Exception as e:
+        raise e
+    finally:
+        if conn:
+            conn.close()

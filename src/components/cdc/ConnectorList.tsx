@@ -171,7 +171,7 @@ export function ConnectorList() {
   const [connectorDbTypeFilter, setConnectorDbTypeFilter] = useState<string>("all");
   const [connectorTypeFilter, setConnectorTypeFilter] = useState<string>("all");
   const [kafkaEndpointFilter, setKafkaEndpointFilter] = useState<string>("all");
-  const [deleteTarget, setDeleteTarget] = useState<{ name: string; connectHostPort?: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ name: string; connectHostPort?: string; sinkTargetId?: string; isKafkaRow?: boolean } | null>(null);
   const [controlTarget, setControlTarget] = useState<{
     connector: KafkaConnectorRow;
     action: "pause" | "resume" | "restart";
@@ -513,29 +513,58 @@ export function ConnectorList() {
   const isRegistryManagedKafkaRow = (connector: KafkaConnectorRow) =>
     connector.dbType === "Kafka" && !!connector.sinkTargetId;
 
-  const handleDelete = async (name: string, connectHostPort?: string) => {
+  const handleDelete = async (
+    name: string,
+    connectHostPort?: string,
+    sinkTargetId?: string,
+    isKafkaRow?: boolean
+  ) => {
     try {
-      const response = await fetch(
-        connectorApiUrl(`/connectors/${encodeURIComponent(name)}`, connectHostPort),
-        { method: "DELETE" }
-      );
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => null);
-        const errorMessage =
-          errorData?.detail?.message ||
-          errorData?.detail ||
-          "Gagal menghapus connector";
-        throw new Error(
-          typeof errorMessage === "string"
-            ? errorMessage
-            : JSON.stringify(errorMessage)
+      if (!isKafkaRow || connectHostPort) {
+        const response = await fetch(
+          connectorApiUrl(`/connectors/${encodeURIComponent(name)}`, connectHostPort),
+          { method: "DELETE" }
         );
+
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => null);
+          const errorMessage =
+            errorData?.detail?.message ||
+            errorData?.detail ||
+            "Gagal menghapus connector";
+          throw new Error(
+            typeof errorMessage === "string"
+              ? errorMessage
+              : JSON.stringify(errorMessage)
+          );
+        }
+      }
+
+      if (isKafkaRow && sinkTargetId) {
+        const sinkTargetResponse = await fetch(apiUrl(`/sink-targets/${encodeURIComponent(sinkTargetId)}`), {
+          method: "DELETE",
+        });
+
+        if (!sinkTargetResponse.ok) {
+          const errorData = await sinkTargetResponse.json().catch(() => null);
+          const errorMessage =
+            errorData?.detail ||
+            "Gagal menghapus sink target";
+          throw new Error(
+            typeof errorMessage === "string"
+              ? errorMessage
+              : JSON.stringify(errorMessage)
+          );
+        }
       }
 
       setDeleteTarget(null);
-      toast.success(`Connector "${name}" berhasil dihapus`);
-      if (connectHostPort) {
+      toast.success(
+        isKafkaRow
+          ? `Sink Kafka "${name}" berhasil dihapus`
+          : `Connector "${name}" berhasil dihapus`
+      );
+      if (isKafkaRow || connectHostPort) {
         await fetchKafkaConnectors();
       } else {
         await fetchConnectors();
@@ -1460,7 +1489,12 @@ export function ConnectorList() {
                             aria-label="Delete connector"
                             disabled={connector.isVirtual}
                             onClick={() =>
-                              setDeleteTarget({ name: connector.name, connectHostPort: rowConnectHostPort })
+                              setDeleteTarget({
+                                name: connector.name,
+                                connectHostPort: rowConnectHostPort,
+                                sinkTargetId: connector.sinkTargetId,
+                                isKafkaRow: true,
+                              })
                             }
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -1492,7 +1526,13 @@ export function ConnectorList() {
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               onClick={() =>
-                deleteTarget && handleDelete(deleteTarget.name, deleteTarget.connectHostPort)
+                deleteTarget &&
+                  handleDelete(
+                    deleteTarget.name,
+                    deleteTarget.connectHostPort,
+                    deleteTarget.sinkTargetId,
+                    deleteTarget.isKafkaRow
+                  )
               }
             >
               Hapus

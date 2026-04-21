@@ -64,7 +64,9 @@ interface FormSchema {
 const SINK_CONNECTION_HOST_KEY = "__connection.host";
 const SINK_CONNECTION_PORT_KEY = "__connection.port";
 const SINK_CONNECTION_DATABASE_KEY = "__connection.database";
+const SINK_CONNECTION_SCHEMA_KEY = "__connection.schema";
 const SINK_CONNECTION_EXTRA_KEY = "__connection.extra";
+const CLICKHOUSE_TARGET_TABLE_KEY = "__clickhouse.targetTable";
 
 const sinkConnectionOptionKey = (option: string) => `__connection.option.${option}`;
 
@@ -133,12 +135,16 @@ const parseStructuredSinkConnectionUrl = (dbType: DbType, connectionUrl: string)
   if (dbType === "postgres") {
     const match = trimmed.match(/^jdbc:postgresql:\/\/([^:/?#;]+):(\d+)\/([^?;]+)(?:\?(.*))?$/i);
     if (!match) return null;
+    const parsedParams = parseQueryString(match[4] || "");
+    const { known, extra } = extractKnownAndExtraParams(parsedParams, ["currentSchema"]);
     return {
       host: match[1],
       port: match[2],
       database: match[3],
-      extra: match[4] || "",
-      options: {} as Record<string, string>,
+      extra: toQueryString(extra),
+      options: {
+        currentSchema: known.currentSchema || "",
+      },
     };
   }
 
@@ -230,6 +236,7 @@ const buildStructuredSinkConnectionUiConfig = (
     [SINK_CONNECTION_HOST_KEY]: mode === "edit" ? parsed?.host || "" : "",
     [SINK_CONNECTION_PORT_KEY]: mode === "edit" ? parsed?.port || "" : "",
     [SINK_CONNECTION_DATABASE_KEY]: mode === "edit" ? parsed?.database || "" : "",
+    [SINK_CONNECTION_SCHEMA_KEY]: mode === "edit" ? parsed?.options?.currentSchema || "" : "",
     [SINK_CONNECTION_EXTRA_KEY]: parsed?.extra || "",
   };
 
@@ -249,7 +256,12 @@ const buildStructuredSinkConnectionUrl = (dbType: DbType, config: Record<string,
   if (!host || !port || !database) return "";
 
   if (dbType === "postgres") {
-    return `jdbc:postgresql://${host}:${port}/${database}${extra ? `?${extra}` : ""}`;
+    const schema = (config[SINK_CONNECTION_SCHEMA_KEY] || "").trim();
+    const queryString = toQueryString({
+      ...(schema ? { currentSchema: schema } : {}),
+      ...parseQueryString(extra),
+    });
+    return `jdbc:postgresql://${host}:${port}/${database}${queryString ? `?${queryString}` : ""}`;
   }
 
   if (dbType === "mysql" || dbType === "mariadb") {
@@ -291,6 +303,21 @@ const buildStructuredSinkConnectionUrl = (dbType: DbType, config: Record<string,
 };
 
 const isVirtualSinkConnectionKey = (key: string) => key.startsWith("__connection.");
+const isVirtualConfigKey = (key: string) =>
+  isVirtualSinkConnectionKey(key) || key === CLICKHOUSE_TARGET_TABLE_KEY;
+
+const parseClickHouseTargetTable = (values?: Record<string, string>) => {
+  const topicToTableMap = (values?.topic2TableMap || "").trim();
+  if (topicToTableMap.includes("=")) {
+    return topicToTableMap.split("=", 2)[1].trim();
+  }
+
+  return (
+    (values?.["clickhouse.table.name.format"] || "").trim() ||
+    (values?.["table.name.format"] || "").trim() ||
+    ""
+  );
+};
 
 const hiddenManagedSinkDefaults: Partial<Record<DbType, string[]>> = {
   mysql: ["connection.driver", "hibernate.dialect"],
@@ -1228,8 +1255,13 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       { key: "connector.class", label: "Jenis Connector", required: true },
       { key: "tasks.max", label: "Jumlah Tasks Maksimal", required: true },
       { key: "topics", label: "Topik Kafka", required: true },
-      { key: "topic2TableMap", label: "Topic to Table Map", required: true },
-      { key: "clickhouse.table.name.format", label: "ClickHouse Table Name Format", required: true },
+      {
+        key: CLICKHOUSE_TARGET_TABLE_KEY,
+        label: "Target Table",
+        required: true,
+        placeholder: "orders_cdc_final",
+        helperText: "Topic to Table Map akan dibuat otomatis dari topik Kafka dan nama tabel ini.",
+      },
       { key: "hostname", label: "ClickHouse Hostname", required: true },
       { key: "port", label: "ClickHouse HTTP Port", required: true },
       { key: "ssl", label: "Use SSL", required: true },
@@ -1505,6 +1537,13 @@ export function ConfigurationForm({
       );
     }
 
+    if (!isSource && dbType === "clickhouse") {
+      nextConfig[CLICKHOUSE_TARGET_TABLE_KEY] =
+        previousConfig?.[CLICKHOUSE_TARGET_TABLE_KEY] ||
+        (mode === "edit" ? parseClickHouseTargetTable(initialValues) : "") ||
+        "";
+    }
+
     return nextConfig;
   };
 
@@ -1547,7 +1586,7 @@ export function ConfigurationForm({
 
     return Object.fromEntries(
       Object.entries(initialValues)
-        .filter(([key, value]) => !allKnownFieldKeys.has(key) && `${value}`.trim() !== "")
+        .filter(([key, value]) => !allKnownFieldKeys.has(key) && !isVirtualConfigKey(key) && `${value}`.trim() !== "")
         .map(([key, value]) => [key, `${value}`])
     );
   }, [allKnownFieldKeys, initialValues]);
@@ -1705,6 +1744,23 @@ export function ConfigurationForm({
           </div>
         </div>
 
+        {selectedDbType === "postgres" ? (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div>
+              <Label className="text-xs font-medium text-muted-foreground font-mono">Schema</Label>
+              <Input
+                className="mt-1 bg-background font-mono text-sm"
+                value={config[SINK_CONNECTION_SCHEMA_KEY] || ""}
+                onChange={(e) => handleChange(SINK_CONNECTION_SCHEMA_KEY, e.target.value)}
+                placeholder="target_schema"
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Opsional. Jika diisi akan menjadi `currentSchema` pada JDBC URL.
+              </p>
+            </div>
+          </div>
+        ) : null}
+
         <div>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -1759,6 +1815,17 @@ export function ConfigurationForm({
         ? { "connection.url": generatedConnectionUrl }
         : {}),
     };
+
+    if (!isSource && selectedDbType === "clickhouse") {
+      const topic = (submissionConfig.topics || "").trim();
+      const targetTable = (submissionConfig[CLICKHOUSE_TARGET_TABLE_KEY] || "").trim();
+
+      if (topic && targetTable) {
+        submissionConfig.topic2TableMap = `${topic}=${targetTable}`;
+        submissionConfig["clickhouse.table.name.format"] = targetTable;
+        submissionConfig["table.name.format"] = targetTable;
+      }
+    }
 
     if (usesStructuredSinkConnection) {
       const structuredMissingField = [
@@ -1826,7 +1893,7 @@ export function ConfigurationForm({
         [...Object.entries(preservedConfig), ...Object.entries(submissionConfig)].filter(
           ([key, value]) =>
             key !== "name" &&
-            !isVirtualSinkConnectionKey(key) &&
+            !isVirtualConfigKey(key) &&
             (value.trim() !== "" || allowEmptyStringConfigKeys.has(key))
         )
       ),
@@ -1908,7 +1975,7 @@ export function ConfigurationForm({
         </div>
       </div>
 
-      <ScrollArea className="h-[420px] pr-3">
+      {shouldRenderEmbeddedSpecialForm ? (
         <div className="space-y-3">
           <div>
             <Tooltip>
@@ -1960,32 +2027,84 @@ export function ConfigurationForm({
             </div>
           ) : null}
 
-          {shouldRenderEmbeddedSpecialForm ? embeddedSpecialForm : (
-            <>
-              {renderStructuredSinkConnectionSection()}
-              {visibleEssentialFields.map(renderField)}
-
-              <Collapsible open={isOptionalOpen} onOpenChange={setIsOptionalOpen}>
-                <CollapsibleTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="w-full justify-between font-medium hover:bg-primary/10 hover:text-primary"
-                  >
-                    Field Tambahan (Opsional)
-                    <ChevronDown
-                      className={`h-4 w-4 transition-transform ${isOptionalOpen ? "rotate-180" : ""}`}
-                    />
-                  </Button>
-                </CollapsibleTrigger>
-                <CollapsibleContent className="space-y-3 pt-3">
-                  {optionalFields.map(renderField)}
-                </CollapsibleContent>
-              </Collapsible>
-            </>
-          )}
+          {embeddedSpecialForm}
         </div>
-      </ScrollArea>
+      ) : (
+        <ScrollArea className="h-[420px] pr-3">
+          <div className="space-y-3">
+            <div>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Label className="text-xs font-medium text-muted-foreground decoration-dotted underline-offset-4 hover:underline">
+                    Tipe Database
+                  </Label>
+                </TooltipTrigger>
+                <TooltipContent side="top" align="start" className="max-w-xs text-xs leading-5">
+                  Menentukan template field dan default konfigurasi connector sesuai engine database.
+                </TooltipContent>
+              </Tooltip>
+              <Select value={selectedDbType} onValueChange={handleDbTypeChange}>
+                <SelectTrigger className="mt-1 bg-background">
+                  <SelectValue placeholder="Pilih tipe database" />
+                </SelectTrigger>
+                <SelectContent>
+                  {availableOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      <DatabaseTypeLabel type={option.label} />
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {shouldShowSpecialTemplateSelector ? (
+              <div className="rounded-lg border border-border/70 bg-muted/20 p-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-foreground">{specialTemplateConfig.title}</p>
+                    <p className="text-xs text-muted-foreground">{specialTemplateConfig.description}</p>
+                  </div>
+                  <Select
+                    value={specialTemplate}
+                    onValueChange={(value: "generic" | "oracle-clickhouse") =>
+                      onSpecialTemplateChange?.(value)
+                    }
+                  >
+                    <SelectTrigger className="w-full bg-background sm:w-[280px]">
+                      <SelectValue placeholder="Pilih template" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="generic">{specialTemplateConfig.genericLabel}</SelectItem>
+                      <SelectItem value="oracle-clickhouse">{specialTemplateConfig.specialLabel}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            ) : null}
+
+            {renderStructuredSinkConnectionSection()}
+            {visibleEssentialFields.map(renderField)}
+
+            <Collapsible open={isOptionalOpen} onOpenChange={setIsOptionalOpen}>
+              <CollapsibleTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full justify-between font-medium hover:bg-primary/10 hover:text-primary"
+                >
+                  Field Tambahan (Opsional)
+                  <ChevronDown
+                    className={`h-4 w-4 transition-transform ${isOptionalOpen ? "rotate-180" : ""}`}
+                  />
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="space-y-3 pt-3">
+                {optionalFields.map(renderField)}
+              </CollapsibleContent>
+            </Collapsible>
+          </div>
+        </ScrollArea>
+      )}
 
       {!shouldRenderEmbeddedSpecialForm ? (
         <Button className="mt-4 w-full" onClick={handleSubmit} disabled={isSubmitting}>

@@ -45,6 +45,8 @@ interface FormSchema {
   optionalFields: FieldDefinition[];
 }
 
+const CLICKHOUSE_TARGET_TABLE_KEY = "__clickhouse.targetTable";
+
 const booleanOptions = [
   { label: "true", value: "true" },
   { label: "false", value: "false" },
@@ -87,7 +89,7 @@ const fieldHoverDocs: Record<string, string> = {
   "value.converter": "Converter untuk Kafka message value.",
   "value.converter.schemas.enable": "Aktif/nonaktif metadata schema pada value converter.",
   topics: "Topic Kafka yang dibaca oleh sink ClickHouse.",
-  "clickhouse.table.name.format": "Nama tabel target pada ClickHouse.",
+  [CLICKHOUSE_TARGET_TABLE_KEY]: "Nama tabel target pada ClickHouse.",
   hostname: "Hostname atau IP ClickHouse sink.",
   port: "Port HTTP ClickHouse, umumnya 8123.",
   ssl: "Aktifkan jika ClickHouse diakses via HTTPS/TLS.",
@@ -219,9 +221,11 @@ const sinkSchema: FormSchema = {
     { key: "name", label: "Nama Connector", required: true },
     { key: "topics", label: "Kafka Topic", required: true },
     {
-      key: "clickhouse.table.name.format",
-      label: "ClickHouse Table Name",
+      key: CLICKHOUSE_TARGET_TABLE_KEY,
+      label: "Target Table",
       required: true,
+      placeholder: "employees_sink",
+      helperText: "Topic to Table Map akan dibuat otomatis dari topik Kafka dan nama tabel ini.",
     },
     { key: "hostname", label: "ClickHouse Host", required: true },
     { key: "port", label: "ClickHouse HTTP Port", required: true },
@@ -328,6 +332,17 @@ const normalizeList = (value: string) =>
     .map((item) => item.trim())
     .filter(Boolean);
 
+const parseClickHouseTargetTable = (values?: Record<string, string>) => {
+  const topicToTableMap = (values?.topic2TableMap || "").trim();
+  if (topicToTableMap) {
+    const firstMapping = topicToTableMap.split(",").map((item) => item.trim()).find(Boolean);
+    const [, mappedTable = ""] = (firstMapping || "").split("=");
+    if (mappedTable.trim()) return mappedTable.trim();
+  }
+
+  return (values?.["clickhouse.table.name.format"] || "").trim();
+};
+
 const splitTableInclude = (tableIncludeList?: string) => {
   const normalized = (tableIncludeList || "").replace(/\[\.\]/g, ".").trim();
   const [schemaName = "", tableName = ""] = normalized.split(".");
@@ -421,7 +436,7 @@ const createInitialSinkConfig = (values?: Record<string, string>) =>
         ...sinkSchema.defaults,
         name: "",
         topics: "",
-        "clickhouse.table.name.format": "",
+        [CLICKHOUSE_TARGET_TABLE_KEY]: "",
         hostname: "",
         port: "",
         ssl: "",
@@ -433,8 +448,7 @@ const createInitialSinkConfig = (values?: Record<string, string>) =>
         ...sinkSchema.defaults,
         name: values?.name || sinkSchema.defaults.name,
         topics: values?.topics || sinkSchema.defaults.topics,
-        "clickhouse.table.name.format":
-          values?.["clickhouse.table.name.format"] || sinkSchema.defaults["clickhouse.table.name.format"],
+        [CLICKHOUSE_TARGET_TABLE_KEY]: parseClickHouseTargetTable(values),
         hostname: values?.hostname || sinkSchema.defaults.hostname,
         port: values?.port || sinkSchema.defaults.port,
         ssl: values?.ssl || sinkSchema.defaults.ssl,
@@ -516,7 +530,7 @@ const buildSourcePayload = (config: Record<string, string>) => {
 
 const buildSinkPayload = (config: Record<string, string>) => {
   const topic = config.topics.trim();
-  const tableName = config["clickhouse.table.name.format"].trim();
+  const tableName = config[CLICKHOUSE_TARGET_TABLE_KEY].trim();
 
   return {
     name: config.name.trim(),
@@ -636,6 +650,7 @@ export function OracleClickHouseConfigurationForm({
 
     const manualSinkKeys = new Set([
       "topics",
+      CLICKHOUSE_TARGET_TABLE_KEY,
       "clickhouse.table.name.format",
       "hostname",
       "port",

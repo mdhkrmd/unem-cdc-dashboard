@@ -53,6 +53,19 @@ export function Header() {
             Data Lineage
           </NavLink>
           <NavLink
+            to="/data-lineage-new"
+            className={({ isActive }) =>
+              cn(
+                "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                isActive
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:bg-primary/10 hover:text-primary",
+              )
+            }
+          >
+            Data Lineage New
+          </NavLink>
+          <NavLink
             to="/documentation"
             className={({ isActive }) =>
               cn(

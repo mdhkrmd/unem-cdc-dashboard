@@ -3,8 +3,8 @@
     "config": {
         "connector.class": "com.clickhouse.kafka.connect.ClickHouseSinkConnector",
         "tasks.max": "1",
-        "topics": "maria.cdc_source.employees",
-        "topic2TableMap": "maria.cdc_source.employees=employees_sink",
+        "topics": "new_maria.cdc_source.employees",
+        "topic2TableMap": "new_maria.cdc_source.employees=employees_sink",
         "clickhouse.table.name.format": "employees_sink",
         "hostname": "76.13.192.106",
         "port": "8123",
