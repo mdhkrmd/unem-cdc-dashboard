@@ -1,13 +1,13 @@
 {
-  "name": "mysql-sink-connector",
+  "name": "mysql-sink",
   "config": {
     "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
     "tasks.max": "1",
-    "topics": "samplev2.TestDatabase.dbo.orders_v2",
-    "connection.url": "jdbc:mysql://76.13.198.32:3306/test_cdc_sink_mysql?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&tcpKeepAlive=true&connectTimeout=10000&socketTimeout=60000&autoReconnect=true",
+    "topics": "citus.public.employees",
+    "connection.url": "jdbc:mysql://76.13.192.106:3310/cdc_sink?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&tcpKeepAlive=true&connectTimeout=10000&socketTimeout=60000&autoReconnect=true",
     "connection.driver": "com.mysql.cj.jdbc.Driver",
-    "connection.username": "dbuser",
-    "connection.password": "dbpassword",
+    "connection.username": "sink_citus",
+    "connection.password": "password",
     "hibernate.dialect": "org.hibernate.dialect.MySQLDialect",
     "hibernate.c3p0.min_size": "1",
     "hibernate.c3p0.max_size": "5",
@@ -27,7 +27,7 @@
     "primary.key.mode": "record_key",
     "primary.key.fields": "id",
     "schema.evolution": "basic",
-    "table.name.format": "orders",
+    "table.name.format": "employees_citus",
     "batch.size": "3000"
   }
 }

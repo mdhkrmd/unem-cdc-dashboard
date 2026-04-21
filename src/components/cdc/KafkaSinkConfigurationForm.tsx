@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, Settings, Send } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ChevronDown, Lock, Settings, Send, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,28 +12,6 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { apiUrl } from "@/lib/api";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 
 interface KafkaSinkConfigurationFormProps {
   connectHostPort: string;
@@ -45,16 +23,6 @@ interface KafkaSinkConfigurationFormProps {
 }
 
 type DeploymentMode = "managed_connect" | "broker_only";
-
-interface SinkTargetRegistryItem {
-  id: string;
-  name: string;
-  deploymentMode: DeploymentMode;
-  connectUrl?: string | null;
-  bootstrapServers?: string | null;
-  endpointStatus?: "reachable" | "unreachable" | "unconfigured";
-  connectorCount?: number;
-}
 
 interface FieldDefinition {
   key: string;
@@ -81,13 +49,6 @@ const kafkaSinkFieldHoverDocs: Record<string, string> = {
   "sync.topic.acls.enabled": "Jika true, ACL topic ikut disinkronkan (jika didukung environment).",
   "replication.policy.class": "IdentityReplicationPolicy menjaga nama topic tetap sama di cluster target.",
   sinkTargetName: "Nama sink target yang disimpan di registry backend agar tujuan sink Kafka mudah dikenali saat membuat sinkronisasi.",
-  deploymentMode: "Broker dipakai untuk mendaftarkan endpoint broker tujuan lebih dulu. Sink to Kafka dipakai setelah broker target sudah terdaftar dan Kafka Connect digunakan untuk menjalankan sinkronisasi topic.",
-  sinkBootstrapServers: "Daftar broker Kafka sink yang akan diregistrasikan ke backend. Nilai ini biasanya mengikuti konfigurasi broker pada KAFKA_ADVERTISED_LISTENERS agar endpoint yang diumumkan ke client tetap konsisten.",
-};
-
-const deploymentModeLabel: Record<DeploymentMode, string> = {
-  managed_connect: "Sink to Kafka",
-  broker_only: "Broker",
 };
 
 const essentialFields: FieldDefinition[] = [
@@ -129,7 +90,7 @@ const optionalFields: FieldDefinition[] = [
 ];
 
 const defaultConfig: Record<string, string> = {
-  name: "mirror-source-a-to-sink-b",
+  name: "mirror-source-connector",
   "connector.class": "org.apache.kafka.connect.mirror.MirrorSourceConnector",
   "tasks.max": "1",
   "source.cluster.alias": "source",
@@ -179,9 +140,12 @@ const connectorsApiUrl = (path: string, hostPort: string) => {
 
 const normalizeTopicsValue = (value: string) => value.replace(/\\\./g, ".");
 
-const normalizeSinkTargetLabel = (value: string) => value.trim() || "-";
-
-const normalizeDeploymentModeLabel = (value: DeploymentMode) => deploymentModeLabel[value];
+const emptyByDefaultFields = new Set([
+  "name",
+  "source.cluster.bootstrap.servers",
+  "target.cluster.bootstrap.servers",
+  "topics",
+]);
 
 export function KafkaSinkConfigurationForm({
   connectHostPort,
@@ -193,24 +157,22 @@ export function KafkaSinkConfigurationForm({
 }: KafkaSinkConfigurationFormProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isOptionalOpen, setIsOptionalOpen] = useState(false);
-  const [isBrokerDialogOpen, setIsBrokerDialogOpen] = useState(false);
-  const [registeredSinkTargets, setRegisteredSinkTargets] = useState<SinkTargetRegistryItem[]>([]);
-  const [isRegisteredSinkTargetsLoading, setIsRegisteredSinkTargetsLoading] = useState(false);
-  const [deploymentMode, setDeploymentMode] = useState<DeploymentMode>("managed_connect");
+  const [isConnectorClassEditable, setIsConnectorClassEditable] = useState(false);
   const [connectIp, setConnectIp] = useState(() => {
+    if (mode !== "edit") return "";
     const cleaned = connectHostPort
       .replace(/^https?:\/\//, "")
       .replace(/\/$/, "");
     return cleaned.split(":")[0] || "";
   });
   const [connectPort, setConnectPort] = useState(() => {
+    if (mode !== "edit") return "";
     const cleaned = connectHostPort
       .replace(/^https?:\/\//, "")
       .replace(/\/$/, "");
     return cleaned.split(":")[1] || "";
   });
-  const [sinkTargetName, setSinkTargetName] = useState(() => connectorName || defaultConfig.name);
-  const [sinkBootstrapServers, setSinkBootstrapServers] = useState(() => defaultConfig["target.cluster.bootstrap.servers"]);
+  const [sinkTargetName, setSinkTargetName] = useState(() => (mode === "edit" ? connectorName || "" : ""));
 
   const allKnownFieldKeys = useMemo(
     () => new Set(["name", ...Object.keys(defaultConfig)]),
@@ -230,30 +192,15 @@ export function KafkaSinkConfigurationForm({
   const [config, setConfig] = useState<Record<string, string>>(() => ({
     ...defaultConfig,
     ...initialValues,
-    topics: normalizeTopicsValue(initialValues?.topics ?? defaultConfig.topics),
+    ...(mode === "add"
+      ? Object.fromEntries([...emptyByDefaultFields].map((key) => [key, ""]))
+      : {}),
+    topics: normalizeTopicsValue(
+      mode === "add"
+        ? initialValues?.topics ?? ""
+        : initialValues?.topics ?? defaultConfig.topics
+    ),
   }));
-
-  useEffect(() => {
-    if (mode !== "add") return;
-
-    const fetchRegisteredSinkTargets = async () => {
-      try {
-        setIsRegisteredSinkTargetsLoading(true);
-        const response = await fetch(apiUrl("/sink-targets"));
-        if (!response.ok) throw new Error("Gagal mengambil daftar broker sink");
-
-        const data = (await response.json()) as SinkTargetRegistryItem[];
-        setRegisteredSinkTargets(data.sort((a, b) => a.name.localeCompare(b.name)));
-      } catch (error) {
-        console.error("Error fetching broker sink targets:", error);
-        setRegisteredSinkTargets([]);
-      } finally {
-        setIsRegisteredSinkTargetsLoading(false);
-      }
-    };
-
-    fetchRegisteredSinkTargets();
-  }, [mode]);
 
   const handleChange = (key: string, value: string) => {
     setConfig((prev) => ({
@@ -286,8 +233,29 @@ export function KafkaSinkConfigurationForm({
           value={value}
           onChange={(e) => handleChange(field.key, e.target.value)}
           placeholder={placeholder}
-          disabled={mode === "edit" && field.key === "name"}
+          disabled={
+            (mode === "edit" && field.key === "name") ||
+            (field.key === "connector.class" && !isConnectorClassEditable)
+          }
         />
+        {field.key === "connector.class" ? (
+          <div className="mt-1 flex justify-end">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-[11px] text-muted-foreground hover:bg-primary/10 hover:text-primary"
+              onClick={() => setIsConnectorClassEditable((prev) => !prev)}
+            >
+              {isConnectorClassEditable ? (
+                <Unlock className="mr-1 h-3.5 w-3.5" />
+              ) : (
+                <Lock className="mr-1 h-3.5 w-3.5" />
+              )}
+              {isConnectorClassEditable ? "Kunci Jenis Connector" : "Buka Kunci Jenis Connector"}
+            </Button>
+          </div>
+        ) : null}
       </div>
     );
   };
@@ -301,27 +269,25 @@ export function KafkaSinkConfigurationForm({
     const hostPort = `${connectIp.trim()}:${connectPort.trim()}`;
     const connectUrl = normalizeConnectUrl(hostPort);
 
-    if (deploymentMode === "managed_connect") {
-      const missingField = essentialFields.find((field) => !(config[field.key] || "").trim());
-      if (missingField) {
-        toast.error(`Field wajib belum diisi: ${missingField.label}`);
-        return;
-      }
+    const missingField = essentialFields.find((field) => !(config[field.key] || "").trim());
+    if (missingField) {
+      toast.error(`Field wajib belum diisi: ${missingField.label}`);
+      return;
+    }
 
-      if (!connectUrl) {
-        toast.error("IP Address:Port Kafka Connect wajib diisi");
-        return;
-      }
+    if (!connectUrl) {
+      toast.error("IP Address:Port Kafka Connect wajib diisi");
+      return;
+    }
 
-      if (!isValidHost(connectIp)) {
-        toast.error("IP/Host Kafka Connect tidak valid");
-        return;
-      }
+    if (!isValidHost(connectIp)) {
+      toast.error("IP/Host Kafka Connect tidak valid");
+      return;
+    }
 
-      if (!isValidPort(connectPort)) {
-        toast.error("Port Kafka Connect harus 1-65535");
-        return;
-      }
+    if (!isValidPort(connectPort)) {
+      toast.error("Port Kafka Connect harus 1-65535");
+      return;
     }
 
     const connectorNameFromForm = config.name.trim();
@@ -338,7 +304,7 @@ export function KafkaSinkConfigurationForm({
     const payload = {
       name: targetConnectorName,
       config: Object.fromEntries(
-        [...Object.entries(preservedConfig), ...Object.entries(config)].filter(
+        [...Object.entries(preservedConfig), ...Object.entries(defaultConfig), ...Object.entries(config)].filter(
           ([key, value]) => key !== "name" && value.trim() !== ""
         )
       ),
@@ -354,13 +320,10 @@ export function KafkaSinkConfigurationForm({
           },
           body: JSON.stringify({
             name: sinkTargetName.trim(),
-            deploymentMode,
-            connectUrl: deploymentMode === "managed_connect" ? connectUrl : null,
-            bootstrapServers: sinkBootstrapServers.trim() || null,
-            description:
-              deploymentMode === "broker_only"
-                ? "Sink Kafka tanpa Kafka Connect"
-                : `Sink Kafka managed via ${connectUrl}`,
+            deploymentMode: "managed_connect" satisfies DeploymentMode,
+            connectUrl,
+            bootstrapServers: payload.config["target.cluster.bootstrap.servers"]?.trim() || null,
+            description: `Sink Kafka managed via ${connectUrl}`,
             isActive: true,
           }),
         });
@@ -369,12 +332,6 @@ export function KafkaSinkConfigurationForm({
           const errorData = await sinkRegistryResponse.json().catch(() => null);
           const errorMessage = errorData?.detail || "Gagal mendaftarkan sink target";
           throw new Error(typeof errorMessage === "string" ? errorMessage : JSON.stringify(errorMessage));
-        }
-
-        if (deploymentMode === "broker_only") {
-          toast.success(`Sink target ${sinkTargetName.trim()} berhasil didaftarkan sebagai broker only`);
-          onSuccess?.();
-          return;
         }
       }
 
@@ -433,7 +390,7 @@ export function KafkaSinkConfigurationForm({
   return (
     <div className="rounded-lg border border-border bg-card p-5">
       <div className="mb-4 flex items-center gap-2">
-        <div className="flex h-8 w-8 items-center justify-center rounded-md bg-accent/10 text-accent">
+        <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary/10 text-primary">
           <Settings className="h-4 w-4" />
         </div>
         <div>
@@ -445,73 +402,28 @@ export function KafkaSinkConfigurationForm({
       <ScrollArea className="h-[420px] pr-3">
         <div className="space-y-3">
           {mode === "add" ? (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <div>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Label className="text-xs font-medium text-muted-foreground font-mono decoration-dotted underline-offset-4 hover:underline">
-                      Nama Sink Target *
-                    </Label>
-                  </TooltipTrigger>
-                  <TooltipContent side="top" align="start" className="max-w-xs text-xs leading-5">
-                    {kafkaSinkFieldHoverDocs.sinkTargetName}
-                  </TooltipContent>
-                </Tooltip>
-                <Input
-                  type="text"
-                  className="mt-1 bg-background font-mono text-sm"
-                  value={sinkTargetName}
-                  onChange={(e) => setSinkTargetName(e.target.value)}
-                  placeholder="sink-kafka-production"
-                />
-              </div>
-              <div>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Label className="text-xs font-medium text-muted-foreground font-mono decoration-dotted underline-offset-4 hover:underline">
-                      Deployment Mode *
-                    </Label>
-                  </TooltipTrigger>
-                  <TooltipContent side="top" align="start" className="max-w-xs text-xs leading-5">
-                    {kafkaSinkFieldHoverDocs.deploymentMode}
-                  </TooltipContent>
-                </Tooltip>
-                <Select value={deploymentMode} onValueChange={(value) => setDeploymentMode(value as DeploymentMode)}>
-                  <SelectTrigger className="mt-1 bg-background font-mono text-sm">
-                    <SelectValue placeholder="Pilih mode sink" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="managed_connect">{deploymentModeLabel.managed_connect}</SelectItem>
-                    <SelectItem value="broker_only">{deploymentModeLabel.broker_only}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          ) : null}
-
-          {mode === "add" ? (
             <div>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Label className="text-xs font-medium text-muted-foreground font-mono decoration-dotted underline-offset-4 hover:underline">
-                    Bootstrap Servers Sink
+                    Nama Sink Target *
                   </Label>
                 </TooltipTrigger>
                 <TooltipContent side="top" align="start" className="max-w-xs text-xs leading-5">
-                  {kafkaSinkFieldHoverDocs.sinkBootstrapServers}
+                  {kafkaSinkFieldHoverDocs.sinkTargetName}
                 </TooltipContent>
               </Tooltip>
               <Input
                 type="text"
                 className="mt-1 bg-background font-mono text-sm"
-                value={sinkBootstrapServers}
-                onChange={(e) => setSinkBootstrapServers(e.target.value)}
-                placeholder="kafka-sink:29093"
+                value={sinkTargetName}
+                onChange={(e) => setSinkTargetName(e.target.value)}
+                placeholder="sink-kafka-production"
               />
             </div>
           ) : null}
 
-          {mode === "add" && deploymentMode === "managed_connect" ? (
+          {mode === "add" ? (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div>
                 <Tooltip>
@@ -554,11 +466,15 @@ export function KafkaSinkConfigurationForm({
             </div>
           ) : null}
 
-          {deploymentMode === "managed_connect" ? essentialFields.map(renderField) : null}
+          {essentialFields.map(renderField)}
 
           <Collapsible open={isOptionalOpen} onOpenChange={setIsOptionalOpen}>
             <CollapsibleTrigger asChild>
-              <Button type="button" variant="outline" className="w-full justify-between font-medium">
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full justify-between font-medium hover:bg-primary/10 hover:text-primary"
+              >
                 Field Tambahan (Opsional)
                 <ChevronDown
                   className={`h-4 w-4 transition-transform ${isOptionalOpen ? "rotate-180" : ""}`}
@@ -566,112 +482,7 @@ export function KafkaSinkConfigurationForm({
               </Button>
             </CollapsibleTrigger>
             <CollapsibleContent className="space-y-3 pt-3">
-              {deploymentMode === "managed_connect" ? optionalFields.map(renderField) : (
-                <div className="space-y-3">
-                  <div className="rounded-md border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
-                    Mode Broker hanya mendaftarkan endpoint broker sink ke backend. Setelah broker target terdaftar,
-                    gunakan mode Sink to Kafka untuk menjalankan sinkronisasi lewat Kafka Connect.
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-background p-3">
-                    <div>
-                      <p className="text-sm font-medium text-foreground">Daftar Broker</p>
-                      <p className="text-xs text-muted-foreground">
-                        Menampilkan semua sink target yang sudah didaftarkan, termasuk endpoint broker dan Kafka Connect.
-                      </p>
-                    </div>
-                    <Dialog open={isBrokerDialogOpen} onOpenChange={setIsBrokerDialogOpen}>
-                      <DialogTrigger asChild>
-                        <Button type="button" variant="outline" size="sm">
-                          Lihat Daftar Broker
-                        </Button>
-                      </DialogTrigger>
-                      <DialogContent className="max-w-3xl">
-                        <DialogHeader>
-                          <DialogTitle>Daftar Broker Sink</DialogTitle>
-                        </DialogHeader>
-                        {isRegisteredSinkTargetsLoading ? (
-                          <p className="text-sm text-muted-foreground">Memuat daftar broker...</p>
-                        ) : registeredSinkTargets.length === 0 ? (
-                          <p className="text-sm text-muted-foreground">Belum ada sink target yang didaftarkan.</p>
-                        ) : (
-                          <div className="max-h-[420px] overflow-auto rounded-md border border-border">
-                            <Table>
-                              <TableHeader>
-                                <TableRow>
-                                  <TableHead>Nama</TableHead>
-                                  <TableHead>Bootstrap Servers</TableHead>
-                                  <TableHead>Kafka Connect URL</TableHead>
-                                  <TableHead>Mode</TableHead>
-                                  <TableHead>Status</TableHead>
-                                </TableRow>
-                              </TableHeader>
-                              <TableBody>
-                                {registeredSinkTargets.map((item) => (
-                                  <TableRow key={item.id}>
-                                    <TableCell className="font-medium">{normalizeSinkTargetLabel(item.name)}</TableCell>
-                                    <TableCell className="font-mono text-xs">
-                                      {normalizeSinkTargetLabel(item.bootstrapServers || "")}
-                                    </TableCell>
-                                    <TableCell className="font-mono text-xs">
-                                      {normalizeSinkTargetLabel(item.connectUrl || "")}
-                                    </TableCell>
-                                    <TableCell>{normalizeDeploymentModeLabel(item.deploymentMode)}</TableCell>
-                                    <TableCell>{normalizeSinkTargetLabel(item.endpointStatus || "unconfigured")}</TableCell>
-                                  </TableRow>
-                                ))}
-                              </TableBody>
-                            </Table>
-                          </div>
-                        )}
-                      </DialogContent>
-                    </Dialog>
-                  </div>
-
-                  <div className="rounded-md border border-border">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Nama</TableHead>
-                          <TableHead>Bootstrap Servers</TableHead>
-                          <TableHead>Kafka Connect URL</TableHead>
-                          <TableHead>Mode</TableHead>
-                          <TableHead>Status</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {isRegisteredSinkTargetsLoading ? (
-                          <TableRow>
-                            <TableCell colSpan={5} className="text-sm text-muted-foreground">
-                              Memuat daftar broker...
-                            </TableCell>
-                          </TableRow>
-                        ) : registeredSinkTargets.length === 0 ? (
-                          <TableRow>
-                            <TableCell colSpan={5} className="text-sm text-muted-foreground">
-                              Belum ada sink target yang didaftarkan.
-                            </TableCell>
-                          </TableRow>
-                        ) : (
-                          registeredSinkTargets.map((item) => (
-                            <TableRow key={`inline-${item.id}`}>
-                              <TableCell className="font-medium">{normalizeSinkTargetLabel(item.name)}</TableCell>
-                              <TableCell className="font-mono text-xs">
-                                {normalizeSinkTargetLabel(item.bootstrapServers || "")}
-                              </TableCell>
-                              <TableCell className="font-mono text-xs">
-                                {normalizeSinkTargetLabel(item.connectUrl || "")}
-                              </TableCell>
-                              <TableCell>{normalizeDeploymentModeLabel(item.deploymentMode)}</TableCell>
-                              <TableCell>{normalizeSinkTargetLabel(item.endpointStatus || "unconfigured")}</TableCell>
-                            </TableRow>
-                          ))
-                        )}
-                      </TableBody>
-                    </Table>
-                  </div>
-                </div>
-              )}
+              {optionalFields.map(renderField)}
             </CollapsibleContent>
           </Collapsible>
         </div>
@@ -685,9 +496,7 @@ export function KafkaSinkConfigurationForm({
             : "Applying..."
           : mode === "edit"
             ? "Save Configuration"
-            : deploymentMode === "broker_only"
-              ? "Register Broker"
-              : "Apply Configuration"}
+            : "Apply Configuration"}
       </Button>
     </div>
   );

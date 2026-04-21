@@ -9,8 +9,6 @@
     "database.user": "SA",
     "database.password": "MyStrongPassword123!",
     "table.include.list": "dbo.orders_v2",
-    "database.history.kafka.bootstrap.servers": "kafka:9093",
-    "database.history.kafka.topic": "schema-changes.inventory.flat",
     "include.schema.changes": "false",
     "topic.prefix": "samplev2flat",
     "snapshot.isolation.mode": "read_committed",

@@ -1,12 +1,12 @@
 {
-  "name": "mssql-sink-connector",
+  "name": "sqlserver-sink",
   "config": {
     "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
     "tasks.max": "1",
-    "topics": "orc.ORACLECDC.ORDERS",
-    "connection.url": "jdbc:sqlserver://76.13.198.32:11433;databaseName=TestDatabase;encrypt=false;trustServerCertificate=true",
-    "connection.username": "SA",
-    "connection.password": "MyStrongPassword123!",
+    "topics": "citus.public.employees",
+    "connection.url": "jdbc:sqlserver://76.13.192.106:11433;databaseName=cdc_sink_citus;encrypt=false;trustServerCertificate=true",
+    "connection.username": "sink_citus",
+    "connection.password": "P@ssw0rd",
     "openlineage.integration.enabled": "true",
     "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
     "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
@@ -17,9 +17,9 @@
     "insert.mode": "upsert",
     "delete.enabled": "true",
     "primary.key.mode": "record_key",
-    "primary.key.fields": "ID",
+    "primary.key.fields": "id",
     "schema.evolution": "basic",
-    "table.name.format": "dbo.orders",
+    "table.name.format": "dbo.employees",
     "batch.size": "3000"
   }
 }

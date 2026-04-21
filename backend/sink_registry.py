@@ -22,6 +22,12 @@ def _default_sink_description(connect_url: str) -> str:
     return f"Sink Kafka managed via {connect_url}"
 
 
+def _is_legacy_demo_sink_target(item: Dict[str, Any]) -> bool:
+    name = (item.get("name") or "").strip().lower()
+    connect_url = (item.get("connectUrl") or "").strip().rstrip("/")
+    return name == "mirror-source-a-to-sink-b" and connect_url == LEGACY_SINK_CONNECT_URL
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -81,7 +87,11 @@ def load_sink_targets() -> List[Dict[str, Any]]:
     normalized_items = [
         _normalize_sink_target(item)
         for item in data
-        if isinstance(item, dict) and (item.get("name") or "").strip()
+        if (
+            isinstance(item, dict)
+            and (item.get("name") or "").strip()
+            and not _is_legacy_demo_sink_target(item)
+        )
     ]
 
     if normalized_items != data:

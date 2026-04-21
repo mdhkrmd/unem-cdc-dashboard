@@ -33,7 +33,7 @@ export function Header() {
                 "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
                 isActive
                   ? "bg-primary text-primary-foreground shadow-sm"
-                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                  : "text-muted-foreground hover:bg-primary/10 hover:text-primary",
               )
             }
           >
@@ -46,7 +46,7 @@ export function Header() {
                 "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
                 isActive
                   ? "bg-primary text-primary-foreground shadow-sm"
-                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                  : "text-muted-foreground hover:bg-primary/10 hover:text-primary",
               )
             }
           >
@@ -59,7 +59,7 @@ export function Header() {
                 "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
                 isActive
                   ? "bg-primary text-primary-foreground shadow-sm"
-                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                  : "text-muted-foreground hover:bg-primary/10 hover:text-primary",
               )
             }
           >

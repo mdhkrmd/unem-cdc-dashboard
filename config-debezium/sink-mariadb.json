@@ -1,13 +1,13 @@
 {
-  "name": "mariadb-sink-connector",
+  "name": "mariadb-sink",
   "config": {
     "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
     "tasks.max": "1",
-    "topics": "orc.ORACLECDC.ORDERS",
-    "connection.url": "jdbc:mariadb://76.13.198.32:3307/mariadb_cdc?tcpKeepAlive=true&connectTimeout=10000&socketTimeout=60000&autoReconnect=true",
+    "topics": "citus.public.employees",
+    "connection.url": "jdbc:mariadb://76.13.192.106:3307/cdc_sink?tcpKeepAlive=true&connectTimeout=10000&socketTimeout=60000&autoReconnect=true",
     "connection.driver": "org.mariadb.jdbc.Driver",
-    "connection.username": "cdc_user",
-    "connection.password": "cdc_password",
+    "connection.username": "sink_citus",
+    "connection.password": "password",
     "hibernate.dialect": "org.hibernate.dialect.MariaDBDialect",
     "hibernate.c3p0.min_size": "1",
     "hibernate.c3p0.max_size": "5",
@@ -25,9 +25,9 @@
     "insert.mode": "upsert",
     "delete.enabled": "true",
     "primary.key.mode": "record_key",
-    "primary.key.fields": "ID",
+    "primary.key.fields": "id",
     "schema.evolution": "basic",
-    "table.name.format": "orders",
+    "table.name.format": "employees_citus",
     "batch.size": "3000"
   }
 }

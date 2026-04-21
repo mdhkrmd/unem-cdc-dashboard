@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, Settings, Send } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { ChevronDown, Lock, Settings, Send, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,6 +28,17 @@ interface ConfigurationFormProps {
   mode?: "add" | "edit";
   connectorName?: string;
   initialValues?: Record<string, string>;
+  preferredDbType?: DbType;
+  specialTemplate?: "generic" | "oracle-clickhouse";
+  onSpecialTemplateChange?: (template: "generic" | "oracle-clickhouse") => void;
+  specialTemplateConfig?: {
+    enabledDbType: DbType;
+    title: string;
+    description: string;
+    genericLabel: string;
+    specialLabel: string;
+  };
+  embeddedSpecialForm?: ReactNode;
 }
 
 interface FieldDefinition {
@@ -49,6 +60,243 @@ interface FormSchema {
   essentialFields: FieldDefinition[];
   optionalFields: FieldDefinition[];
 }
+
+const SINK_CONNECTION_HOST_KEY = "__connection.host";
+const SINK_CONNECTION_PORT_KEY = "__connection.port";
+const SINK_CONNECTION_DATABASE_KEY = "__connection.database";
+const SINK_CONNECTION_EXTRA_KEY = "__connection.extra";
+
+const sinkConnectionOptionKey = (option: string) => `__connection.option.${option}`;
+
+const sinkConnectionStructuredDbTypes: DbType[] = ["postgres", "mysql", "mariadb", "mssql", "oracle"];
+
+const sinkConnectionCoreFieldLabels: Partial<Record<DbType, string>> = {
+  postgres: "Database",
+  mysql: "Database",
+  mariadb: "Database",
+  mssql: "Database Name",
+  oracle: "Service Name",
+};
+
+const sinkConnectionDefaultPorts: Record<DbType, string> = {
+  postgres: "5432",
+  mysql: "3306",
+  mariadb: "3306",
+  mssql: "1433",
+  oracle: "1521",
+  clickhouse: "8123",
+};
+
+const isStructuredSinkConnectionDbType = (dbType: DbType) =>
+  sinkConnectionStructuredDbTypes.includes(dbType);
+
+const parseQueryString = (raw: string) =>
+  Array.from(new URLSearchParams(raw).entries()).reduce<Record<string, string>>((acc, [key, value]) => {
+    acc[key] = value;
+    return acc;
+  }, {});
+
+const toQueryString = (params: Record<string, string>) =>
+  new URLSearchParams(
+    Object.entries(params).filter(([, value]) => value.trim() !== "")
+  ).toString();
+
+const toSemicolonString = (params: Record<string, string>) =>
+  Object.entries(params)
+    .filter(([, value]) => value.trim() !== "")
+    .map(([key, value]) => `${key}=${value}`)
+    .join(";");
+
+const extractKnownAndExtraParams = (
+  rawParams: Record<string, string>,
+  knownKeys: string[]
+) => {
+  const known = Object.fromEntries(
+    knownKeys
+      .filter((key) => rawParams[key] !== undefined)
+      .map((key) => [key, rawParams[key]])
+  );
+  const extra = Object.fromEntries(
+    Object.entries(rawParams).filter(([key]) => !knownKeys.includes(key))
+  );
+
+  return {
+    known,
+    extra,
+  };
+};
+
+const parseStructuredSinkConnectionUrl = (dbType: DbType, connectionUrl: string) => {
+  const trimmed = connectionUrl.trim();
+  if (!trimmed) return null;
+
+  if (dbType === "postgres") {
+    const match = trimmed.match(/^jdbc:postgresql:\/\/([^:/?#;]+):(\d+)\/([^?;]+)(?:\?(.*))?$/i);
+    if (!match) return null;
+    return {
+      host: match[1],
+      port: match[2],
+      database: match[3],
+      extra: match[4] || "",
+      options: {} as Record<string, string>,
+    };
+  }
+
+  if (dbType === "mysql" || dbType === "mariadb") {
+    const match = trimmed.match(/^jdbc:(mysql|mariadb):\/\/([^:/?#;]+):(\d+)\/([^?;]+)(?:\?(.*))?$/i);
+    if (!match) return null;
+
+    const knownKeys =
+      dbType === "mysql"
+        ? [
+            "useSSL",
+            "allowPublicKeyRetrieval",
+            "serverTimezone",
+            "tcpKeepAlive",
+            "connectTimeout",
+            "socketTimeout",
+            "autoReconnect",
+          ]
+        : ["tcpKeepAlive", "connectTimeout", "socketTimeout", "autoReconnect"];
+    const parsedParams = parseQueryString(match[5] || "");
+    const { known, extra } = extractKnownAndExtraParams(parsedParams, knownKeys);
+
+    return {
+      host: match[2],
+      port: match[3],
+      database: match[4],
+      extra: toQueryString(extra),
+      options: known,
+    };
+  }
+
+  if (dbType === "mssql") {
+    const match = trimmed.match(/^jdbc:sqlserver:\/\/([^:/?#;]+):(\d+);(.*)$/i);
+    if (!match) return null;
+
+    const rawParams = match[3]
+      .split(";")
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .reduce<Record<string, string>>((acc, item) => {
+        const [key, ...rest] = item.split("=");
+        if (!key) return acc;
+        acc[key] = rest.join("=");
+        return acc;
+      }, {});
+    const { known, extra } = extractKnownAndExtraParams(rawParams, [
+      "databaseName",
+      "encrypt",
+      "trustServerCertificate",
+    ]);
+
+    return {
+      host: match[1],
+      port: match[2],
+      database: known.databaseName || "",
+      extra: toSemicolonString(extra),
+      options: {
+        encrypt: known.encrypt || "",
+        trustServerCertificate: known.trustServerCertificate || "",
+      },
+    };
+  }
+
+  if (dbType === "oracle") {
+    const match = trimmed.match(/^jdbc:oracle:thin:@\/\/([^:/?#;]+):(\d+)\/(.+)$/i);
+    if (!match) return null;
+    return {
+      host: match[1],
+      port: match[2],
+      database: match[3],
+      extra: "",
+      options: {} as Record<string, string>,
+    };
+  }
+
+  return null;
+};
+
+const buildStructuredSinkConnectionUiConfig = (
+  dbType: DbType,
+  connectionUrl: string,
+  fallbackUrl: string,
+  mode: "add" | "edit"
+) => {
+  const parsed = parseStructuredSinkConnectionUrl(dbType, connectionUrl) ||
+    parseStructuredSinkConnectionUrl(dbType, fallbackUrl);
+
+  const config: Record<string, string> = {
+    [SINK_CONNECTION_HOST_KEY]: mode === "edit" ? parsed?.host || "" : "",
+    [SINK_CONNECTION_PORT_KEY]: mode === "edit" ? parsed?.port || "" : "",
+    [SINK_CONNECTION_DATABASE_KEY]: mode === "edit" ? parsed?.database || "" : "",
+    [SINK_CONNECTION_EXTRA_KEY]: parsed?.extra || "",
+  };
+
+  Object.entries(parsed?.options || {}).forEach(([key, value]) => {
+    config[sinkConnectionOptionKey(key)] = value;
+  });
+
+  return config;
+};
+
+const buildStructuredSinkConnectionUrl = (dbType: DbType, config: Record<string, string>) => {
+  const host = (config[SINK_CONNECTION_HOST_KEY] || "").trim();
+  const port = (config[SINK_CONNECTION_PORT_KEY] || "").trim();
+  const database = (config[SINK_CONNECTION_DATABASE_KEY] || "").trim();
+  const extra = (config[SINK_CONNECTION_EXTRA_KEY] || "").trim();
+
+  if (!host || !port || !database) return "";
+
+  if (dbType === "postgres") {
+    return `jdbc:postgresql://${host}:${port}/${database}${extra ? `?${extra}` : ""}`;
+  }
+
+  if (dbType === "mysql" || dbType === "mariadb") {
+    const knownKeys =
+      dbType === "mysql"
+        ? [
+            "useSSL",
+            "allowPublicKeyRetrieval",
+            "serverTimezone",
+            "tcpKeepAlive",
+            "connectTimeout",
+            "socketTimeout",
+            "autoReconnect",
+          ]
+        : ["tcpKeepAlive", "connectTimeout", "socketTimeout", "autoReconnect"];
+
+    const knownParams = Object.fromEntries(
+      knownKeys.map((key) => [key, config[sinkConnectionOptionKey(key)] || ""])
+    );
+    const queryString = [toQueryString(knownParams), extra].filter(Boolean).join("&");
+    return `jdbc:${dbType}://${host}:${port}/${database}${queryString ? `?${queryString}` : ""}`;
+  }
+
+  if (dbType === "mssql") {
+    const params = {
+      databaseName: database,
+      encrypt: config[sinkConnectionOptionKey("encrypt")] || "",
+      trustServerCertificate: config[sinkConnectionOptionKey("trustServerCertificate")] || "",
+    };
+    const suffix = [toSemicolonString(params), extra].filter(Boolean).join(";");
+    return `jdbc:sqlserver://${host}:${port}${suffix ? `;${suffix}` : ""}`;
+  }
+
+  if (dbType === "oracle") {
+    return `jdbc:oracle:thin:@//${host}:${port}/${database}`;
+  }
+
+  return config["connection.url"] || "";
+};
+
+const isVirtualSinkConnectionKey = (key: string) => key.startsWith("__connection.");
+
+const hiddenManagedSinkDefaults: Partial<Record<DbType, string[]>> = {
+  mysql: ["connection.driver", "hibernate.dialect"],
+  mariadb: ["connection.driver", "hibernate.dialect"],
+  oracle: ["connection.driver", "hibernate.dialect"],
+};
 
 const sourceDbTypeOptions: { value: SourceDbType; label: string }[] = [
   { value: "postgres", label: "PostgreSQL" },
@@ -78,6 +326,45 @@ const schemaEvolutionOptions = [
   { label: "none", value: "none" },
 ];
 
+const booleanOptions = [
+  { label: "true", value: "true" },
+  { label: "false", value: "false" },
+];
+
+const sinkConnectionAdvancedFields: Partial<Record<DbType, FieldDefinition[]>> = {
+  mysql: [
+    { key: sinkConnectionOptionKey("useSSL"), label: "Use SSL", required: false, type: "select", options: booleanOptions },
+    {
+      key: sinkConnectionOptionKey("allowPublicKeyRetrieval"),
+      label: "Allow Public Key Retrieval",
+      required: false,
+      type: "select",
+      options: booleanOptions,
+    },
+    { key: sinkConnectionOptionKey("serverTimezone"), label: "Server Timezone", required: false },
+    { key: sinkConnectionOptionKey("tcpKeepAlive"), label: "TCP Keep Alive", required: false, type: "select", options: booleanOptions },
+    { key: sinkConnectionOptionKey("connectTimeout"), label: "Connect Timeout", required: false },
+    { key: sinkConnectionOptionKey("socketTimeout"), label: "Socket Timeout", required: false },
+    { key: sinkConnectionOptionKey("autoReconnect"), label: "Auto Reconnect", required: false, type: "select", options: booleanOptions },
+  ],
+  mariadb: [
+    { key: sinkConnectionOptionKey("tcpKeepAlive"), label: "TCP Keep Alive", required: false, type: "select", options: booleanOptions },
+    { key: sinkConnectionOptionKey("connectTimeout"), label: "Connect Timeout", required: false },
+    { key: sinkConnectionOptionKey("socketTimeout"), label: "Socket Timeout", required: false },
+    { key: sinkConnectionOptionKey("autoReconnect"), label: "Auto Reconnect", required: false, type: "select", options: booleanOptions },
+  ],
+  mssql: [
+    { key: sinkConnectionOptionKey("encrypt"), label: "Encrypt", required: false, type: "select", options: booleanOptions },
+    {
+      key: sinkConnectionOptionKey("trustServerCertificate"),
+      label: "Trust Server Certificate",
+      required: false,
+      type: "select",
+      options: booleanOptions,
+    },
+  ],
+};
+
 const fieldHoverDocs: Record<string, string> = {
   name: "Nama unik connector di Kafka Connect. Gunakan naming konsisten agar mudah monitoring dan troubleshooting.",
   "connector.class": "Kelas plugin connector yang dijalankan Kafka Connect. Pilih sesuai source/sink engine yang digunakan.",
@@ -95,13 +382,13 @@ const fieldHoverDocs: Record<string, string> = {
   "snapshot.mode": "Menentukan perilaku snapshot awal: initial = snapshot lalu lanjut CDC, initial_only = snapshot saja, never = hanya perubahan baru.",
   "snapshot.fetch.size": "Ukuran batch pengambilan data saat snapshot awal. Nilai lebih besar bisa lebih cepat namun lebih berat.",
   "snapshot.include.collection.list": "Tabel yang diikutkan saat snapshot, biasanya subset dari tabel pada include list.",
-  "snapshot.isolation.mode": "Level isolasi transaksi saat snapshot (contoh: read_committed) untuk menjaga konsistensi baca data awal.",
   "schema.evolution": "Mengatur apakah sink boleh menyesuaikan kolom saat schema source berubah. basic lebih fleksibel, none sepenuhnya manual.",
   "primary.key.fields": "Isi dengan nama kolom primary key persis seperti yang terbaca di event CDC. Untuk Oracle, sering perlu uppercase seperti ID.",
   "primary.key.mode": "Strategi pengambilan primary key oleh sink (misalnya record_key) saat melakukan upsert/delete.",
   "insert.mode": "Mode tulis sink (misalnya upsert/insert) untuk menentukan perilaku saat key sudah ada.",
   "delete.enabled": "Jika true, event delete dari CDC akan diterapkan ke sink.",
   "table.name.format": "Format nama tabel tujuan sink. Dapat berupa nama tetap atau pola tertentu.",
+  "quote.identifiers": "Permasalahan jika Source berasal dari Oracle yang uppercase. Pilih true dan kolom di postgres nya pun harus dibuat uppercase.",
   "table.include.list": "Daftar tabel yang diikutkan ke CDC. Gunakan format sesuai engine, misalnya schema.table atau database.schema.table.",
   topics: "Topik Kafka sumber data connector. Pastikan topic sesuai output source connector atau topic hasil routing yang dipakai.",
   topic2TableMap: "Khusus ClickHouse sink: memetakan nama topic Kafka ke nama tabel tujuan.",
@@ -124,13 +411,11 @@ const fieldHoverDocs: Record<string, string> = {
   "schema.history.internal.consumer.bootstrap.servers": "Bootstrap servers khusus internal consumer schema history.",
   "schema.history.internal.producer.bootstrap.servers": "Bootstrap servers khusus internal producer schema history.",
   "database.server.id": "ID unik server MySQL/MariaDB untuk CDC. Jangan bentrok dengan replika lain.",
-  "include.schema.changes": "Jika true, perubahan schema source ikut dipublikasikan sebagai event.",
   "database.encrypt": "Pengaturan enkripsi koneksi SQL Server. Sesuaikan dengan TLS environment.",
   transforms: "Daftar SMT (Single Message Transform) yang dipakai, dipisah koma sesuai urutan eksekusi.",
   "transforms.openlineage.type": "Tipe transform OpenLineage untuk enrich metadata lineage.",
   "transforms.rename.type": "Jenis SMT rename field yang digunakan setelah transform sebelumnya.",
   "transforms.rename.renames": "Daftar rename field dalam format lama:baru dipisah koma.",
-  "transforms.rename.blacklist": "Daftar field value yang dihapus (nama lama).",
   "transforms.rename.exclude": "Daftar field value yang dihapus (nama baru).",
   "transforms.unwrap.type": "SMT untuk mengekstrak payload Debezium agar sink menerima row final, bukan envelope before/after/source.",
   "transforms.unwrap.drop.tombstones": "Jika true, tombstone record dari Debezium dibuang agar sink tidak mencoba menulis record kosong.",
@@ -255,7 +540,6 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
         label: "Snapshot Include Collection List",
         required: true,
       },
-      { key: "snapshot.fetch.size", label: "Snapshot Fetch Size", required: true },
     ],
     optionalFields: [
       { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
@@ -311,6 +595,7 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
     essentialFields: [
       ...sharedSourceCoreFields,
       { key: "tasks.max", label: "Jumlah Tasks Maksimal", required: true },
+      { key: "database.server.id", label: "Database Server ID", required: true },
       { key: "database.include.list", label: "Database Include List", required: true },
       {
         key: "snapshot.mode",
@@ -339,13 +624,12 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
       { key: "transforms", label: "Transforms", required: false },
       { key: "transforms.openlineage.type", label: "Transforms OpenLineage Type", required: false },
-      { key: "database.server.id", label: "Database Server ID", required: false },
     ],
   },
   mariadb: {
     defaults: {
       name: "mariadb-source-connector",
-      "connector.class": "io.debezium.connector.mysql.MySqlConnector",
+      "connector.class": "io.debezium.connector.mariadb.MariaDbConnector",
       "tasks.max": "1",
       "database.hostname": "76.13.198.32",
       "database.port": "3307",
@@ -370,6 +654,7 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
     essentialFields: [
       ...sharedSourceCoreFields,
       { key: "tasks.max", label: "Jumlah Tasks Maksimal", required: true },
+      { key: "database.server.id", label: "Database Server ID", required: true },
       { key: "database.include.list", label: "Database Include List", required: true },
       {
         key: "snapshot.mode",
@@ -398,7 +683,6 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
       { key: "transforms", label: "Transforms", required: false },
       { key: "transforms.openlineage.type", label: "Transforms OpenLineage Type", required: false },
-      { key: "database.server.id", label: "Database Server ID", required: false },
     ],
   },
   mssql: {
@@ -412,11 +696,7 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       "database.user": "SA",
       "database.password": "MyStrongPassword123!",
       "table.include.list": "dbo.orders_v2",
-      "database.history.kafka.bootstrap.servers": "kafka:9093",
-      "database.history.kafka.topic": "schema-changes.inventory",
-      "include.schema.changes": "false",
       "topic.prefix": "samplev2",
-      "snapshot.isolation.mode": "read_committed",
       "snapshot.mode": "initial",
       "tasks.max": "1",
       "openlineage.integration.enabled": "true",
@@ -442,15 +722,7 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
     essentialFields: [
       ...sharedSourceCoreFields,
       { key: "database.names", label: "Database Names", required: true },
-      {
-        key: "database.history.kafka.bootstrap.servers",
-        label: "Database History Kafka Bootstrap Servers",
-        required: true,
-      },
-      { key: "database.history.kafka.topic", label: "Database History Kafka Topic", required: true },
-      { key: "include.schema.changes", label: "Include Schema Changes", required: true },
       { key: "database.encrypt", label: "Database Encrypt", required: true },
-      { key: "snapshot.isolation.mode", label: "Snapshot Isolation Mode", required: true },
       {
         key: "snapshot.mode",
         label: "Snapshot Mode",
@@ -458,6 +730,12 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
         type: "select",
         options: snapshotModeOptions,
       },
+      {
+        key: "schema.history.internal.kafka.bootstrap.servers",
+        label: "Schema History Kafka Bootstrap Servers",
+        required: true,
+      },
+      { key: "schema.history.internal.kafka.topic", label: "Schema History Kafka Topic", required: true },
     ],
     optionalFields: [
       { key: "tasks.max", label: "Jumlah Tasks Maksimal", required: false },
@@ -481,7 +759,6 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
         label: "Schema History Kafka Bootstrap Servers",
         required: false,
       },
-      { key: "schema.history.internal.kafka.topic", label: "Schema History Kafka Topic", required: false },
       {
         key: "schema.history.internal.producer.bootstrap.servers",
         label: "Schema History Producer Bootstrap Servers",
@@ -658,11 +935,25 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       "primary.key.fields": "id",
       "schema.evolution": "basic",
       "table.name.format": "orders_add_column",
+      "quote.identifiers": "false",
       "batch.size": "3000",
     },
-    essentialFields: sharedSinkEssentialFields,
+    essentialFields: [
+      ...sharedSinkEssentialFields,
+      {
+        key: "quote.identifiers",
+        label: "Quote Identifiers",
+        required: true,
+        type: "select",
+        options: booleanOptions,
+      },
+    ],
     optionalFields: [
-      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
+      {
+        key: "openlineage.integration.enabled",
+        label: "OpenLineage Integration Enabled",
+        required: false,
+      },
       { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
       { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
       { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
@@ -708,11 +999,7 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       "table.name.format": "orders",
       "batch.size": "3000",
     },
-    essentialFields: [
-      ...sharedSinkEssentialFields,
-      { key: "connection.driver", label: "Connection Driver", required: true },
-      { key: "hibernate.dialect", label: "Hibernate Dialect", required: true },
-    ],
+    essentialFields: sharedSinkEssentialFields,
     optionalFields: [
       { key: "hibernate.c3p0.min_size", label: "Hibernate C3P0 Min Size", required: false },
       { key: "hibernate.c3p0.max_size", label: "Hibernate C3P0 Max Size", required: false },
@@ -778,11 +1065,7 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       "table.name.format": "orders",
       "batch.size": "3000",
     },
-    essentialFields: [
-      ...sharedSinkEssentialFields,
-      { key: "connection.driver", label: "Connection Driver", required: true },
-      { key: "hibernate.dialect", label: "Hibernate Dialect", required: true },
-    ],
+    essentialFields: sharedSinkEssentialFields,
     optionalFields: [
       { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
       { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
@@ -882,11 +1165,7 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       "table.name.format": "ORACLECDC.ORDERS",
       "batch.size": "3000",
     },
-    essentialFields: [
-      ...sharedSinkEssentialFields,
-      { key: "connection.driver", label: "Connection Driver", required: true },
-      { key: "hibernate.dialect", label: "Hibernate Dialect", required: true },
-    ],
+    essentialFields: sharedSinkEssentialFields,
     optionalFields: [
       { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
       { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
@@ -941,7 +1220,7 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       "transforms.unwrap.add.fields.prefix": "",
       "transforms.rename.type": "org.apache.kafka.connect.transforms.ReplaceField$Value",
       "transforms.rename.renames": "op:action_code",
-      "transforms.rename.blacklist": "__deleted",
+      "transforms.rename.exclude": "__deleted",
       clickhouseSettings: "async_insert=0,wait_for_async_insert=0",
     },
     essentialFields: [
@@ -1008,7 +1287,6 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       },
       { key: "transforms.rename.type", label: "Transforms Rename Type", required: false },
       { key: "transforms.rename.renames", label: "Transforms Rename Rules", required: false },
-      { key: "transforms.rename.blacklist", label: "Transforms Rename Blacklist", required: false },
       { key: "transforms.rename.exclude", label: "Transforms Rename Exclude", required: false },
       { key: "clickhouseSettings", label: "ClickHouse Settings", required: false },
     ],
@@ -1025,7 +1303,7 @@ const sourceConditionalRequired: Record<SourceDbType, { trigger: string; fields:
     },
     {
       trigger: "snapshot.mode",
-      fields: ["snapshot.include.collection.list", "snapshot.fetch.size"],
+      fields: ["snapshot.include.collection.list"],
     },
   ],
   mysql: [
@@ -1100,7 +1378,17 @@ const shouldUseDefaultValue = (field: FieldDefinition, isOptionalField: boolean)
     return true;
   }
 
-  return field.key === "connector.class" || field.key === "tasks.max";
+  return (
+    field.key === "connector.class" ||
+    field.key === "tasks.max" ||
+    field.key === "quote.identifiers" ||
+    field.key === "ssl" ||
+    field.key === "snapshot.fetch.size" ||
+    field.key === "schema.history.internal.kafka.bootstrap.servers" ||
+    field.key === "insert.mode" ||
+    field.key === "delete.enabled" ||
+    field.key === "primary.key.mode"
+  );
 };
 
 const allowEmptyStringConfigKeys = new Set<string>([
@@ -1114,9 +1402,15 @@ export function ConfigurationForm({
   mode = "add",
   connectorName,
   initialValues,
+  preferredDbType,
+  specialTemplate = "generic",
+  onSpecialTemplateChange,
+  specialTemplateConfig,
+  embeddedSpecialForm,
 }: ConfigurationFormProps) {
   const isSource = side === "source";
   const availableOptions = isSource ? sourceDbTypeOptions : sinkDbTypeOptions;
+  const [isConnectionAdvancedOpen, setIsConnectionAdvancedOpen] = useState(false);
 
   const getSchema = (dbType: DbType): FormSchema => {
     if (isSource) {
@@ -1129,15 +1423,23 @@ export function ConfigurationForm({
 
   const initialDbType = useMemo(
     () => {
+      if (preferredDbType) {
+        if (isSource && preferredDbType === "clickhouse") {
+          return "mysql" as DbType;
+        }
+        return preferredDbType;
+      }
+
       const detected = detectDbType(side, initialValues);
       if (isSource && detected === "clickhouse") {
         return "mysql" as DbType;
       }
       return detected;
     },
-    [side, initialValues, isSource]
+    [preferredDbType, side, initialValues, isSource]
   );
   const [selectedDbType, setSelectedDbType] = useState<DbType>(initialDbType);
+  const [isConnectorClassEditable, setIsConnectorClassEditable] = useState(false);
 
   const allKnownFieldKeys = useMemo(() => {
     const keys = new Set<string>(["name"]);
@@ -1156,6 +1458,7 @@ export function ConfigurationForm({
 
   const buildConfig = (dbType: DbType, previousConfig?: Record<string, string>) => {
     const schema = getSchema(dbType);
+    const hiddenDefaultKeys = !isSource ? hiddenManagedSinkDefaults[dbType] || [] : [];
     const fieldMap = new Map<string, { field: FieldDefinition; isOptionalField: boolean }>();
 
     schema.essentialFields.forEach((field) => {
@@ -1173,7 +1476,7 @@ export function ConfigurationForm({
       ...formFields.map((field) => field.key),
     ]);
 
-    return Array.from(keySet).reduce<Record<string, string>>((acc, key) => {
+    const nextConfig = Array.from(keySet).reduce<Record<string, string>>((acc, key) => {
       const previousValue = previousConfig?.[key];
       const initialValue = initialValues?.[key];
       const defaultValue = schema.defaults[key] ?? "";
@@ -1183,12 +1486,26 @@ export function ConfigurationForm({
       } else {
         const shouldApplyDefault = fieldMeta
           ? shouldUseDefaultValue(fieldMeta.field, fieldMeta.isOptionalField)
-          : false;
+          : hiddenDefaultKeys.includes(key);
 
         acc[key] = previousValue ?? (shouldApplyDefault ? defaultValue : "");
       }
       return acc;
     }, {});
+
+    if (!isSource && isStructuredSinkConnectionDbType(dbType)) {
+      Object.assign(
+        nextConfig,
+        buildStructuredSinkConnectionUiConfig(
+          dbType,
+          nextConfig["connection.url"] || "",
+          schema.defaults["connection.url"] || "",
+          mode
+        )
+      );
+    }
+
+    return nextConfig;
   };
 
   const [config, setConfig] = useState<Record<string, string>>(() => buildConfig(initialDbType));
@@ -1204,6 +1521,20 @@ export function ConfigurationForm({
   const defaults = selectedSchema.defaults;
   const essentialFields = selectedSchema.essentialFields;
   const optionalFields = selectedSchema.optionalFields;
+  const usesStructuredSinkConnection = !isSource && isStructuredSinkConnectionDbType(selectedDbType);
+  const generatedConnectionUrl = usesStructuredSinkConnection
+    ? buildStructuredSinkConnectionUrl(selectedDbType, config)
+    : config["connection.url"] || "";
+  const visibleEssentialFields = useMemo(
+    () =>
+      usesStructuredSinkConnection
+        ? essentialFields.filter((field) => field.key !== "connection.url")
+        : essentialFields,
+    [essentialFields, usesStructuredSinkConnection]
+  );
+  const connectionAdvancedFields = usesStructuredSinkConnection
+    ? sinkConnectionAdvancedFields[selectedDbType] || []
+    : [];
   const allFormFields = useMemo(() => [...essentialFields, ...optionalFields], [
     essentialFields,
     optionalFields,
@@ -1228,12 +1559,22 @@ export function ConfigurationForm({
   const handleDbTypeChange = (value: string) => {
     const nextType = value as DbType;
     setSelectedDbType(nextType);
+    if (specialTemplateConfig && nextType !== specialTemplateConfig.enabledDbType) {
+      onSpecialTemplateChange?.("generic");
+    }
     setConfig((prev) => {
       const nextConfig = buildConfig(nextType);
       nextConfig.name = prev.name || nextConfig.name;
       return nextConfig;
     });
   };
+
+  const shouldShowSpecialTemplateSelector =
+    !!specialTemplateConfig && selectedDbType === specialTemplateConfig.enabledDbType;
+  const shouldRenderEmbeddedSpecialForm =
+    shouldShowSpecialTemplateSelector &&
+    specialTemplate === "oracle-clickhouse" &&
+    !!embeddedSpecialForm;
 
   const renderField = (field: FieldDefinition) => {
     const value = config[field.key] ?? "";
@@ -1283,9 +1624,30 @@ export function ConfigurationForm({
             value={value}
             onChange={(e) => handleChange(field.key, e.target.value)}
             placeholder={placeholder}
-            disabled={mode === "edit" && field.key === "name"}
+            disabled={
+              (mode === "edit" && field.key === "name") ||
+              (field.key === "connector.class" && !isConnectorClassEditable)
+            }
           />
         )}
+        {field.key === "connector.class" ? (
+          <div className="mt-1 flex justify-end">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-[11px] text-muted-foreground hover:bg-primary/10 hover:text-primary"
+              onClick={() => setIsConnectorClassEditable((prev) => !prev)}
+            >
+              {isConnectorClassEditable ? (
+                <Unlock className="mr-1 h-3.5 w-3.5" />
+              ) : (
+                <Lock className="mr-1 h-3.5 w-3.5" />
+              )}
+              {isConnectorClassEditable ? "Kunci Jenis Connector" : "Buka Kunci Jenis Connector"}
+            </Button>
+          </div>
+        ) : null}
         {field.helperText ? (
           <p className="mt-1 text-[11px] text-muted-foreground">{field.helperText}</p>
         ) : null}
@@ -1293,9 +1655,126 @@ export function ConfigurationForm({
     );
   };
 
+  const renderStructuredSinkConnectionSection = () => {
+    if (!usesStructuredSinkConnection) return null;
+
+  const databaseLabel = sinkConnectionCoreFieldLabels[selectedDbType] || "Database";
+    const parsedDefaultConnection = parseStructuredSinkConnectionUrl(
+      selectedDbType,
+      defaults["connection.url"] || ""
+    );
+    const portPlaceholder =
+      parsedDefaultConnection?.port || sinkConnectionDefaultPorts[selectedDbType] || "Port";
+
+    return (
+      <div className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-4">
+        <div className="space-y-1">
+          <p className="text-sm font-medium text-foreground">Connection</p>
+          <p className="text-xs text-muted-foreground">
+            Isi host, port, dan database/service. JDBC URL akan dibuat otomatis.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div>
+            <Label className="text-xs font-medium text-muted-foreground font-mono">IP / Host *</Label>
+            <Input
+              className="mt-1 bg-background font-mono text-sm"
+              value={config[SINK_CONNECTION_HOST_KEY] || ""}
+              onChange={(e) => handleChange(SINK_CONNECTION_HOST_KEY, e.target.value)}
+              placeholder="76.13.192.106"
+            />
+          </div>
+          <div>
+            <Label className="text-xs font-medium text-muted-foreground font-mono">Port *</Label>
+            <Input
+              className="mt-1 bg-background font-mono text-sm"
+              value={config[SINK_CONNECTION_PORT_KEY] || ""}
+              onChange={(e) => handleChange(SINK_CONNECTION_PORT_KEY, e.target.value)}
+              placeholder={portPlaceholder}
+            />
+          </div>
+          <div>
+            <Label className="text-xs font-medium text-muted-foreground font-mono">{databaseLabel} *</Label>
+            <Input
+              className="mt-1 bg-background font-mono text-sm"
+              value={config[SINK_CONNECTION_DATABASE_KEY] || ""}
+              onChange={(e) => handleChange(SINK_CONNECTION_DATABASE_KEY, e.target.value)}
+              placeholder={databaseLabel}
+            />
+          </div>
+        </div>
+
+        <div>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Label className="text-xs font-medium text-muted-foreground font-mono decoration-dotted underline-offset-4 hover:underline">
+                Connection URL *
+              </Label>
+            </TooltipTrigger>
+            <TooltipContent side="top" align="start" className="max-w-xs text-xs leading-5">
+              JDBC URL hasil generate dari field koneksi di atas.
+            </TooltipContent>
+          </Tooltip>
+          <Input
+            className="mt-1 bg-background font-mono text-sm"
+            value={generatedConnectionUrl}
+            readOnly
+            placeholder={defaults["connection.url"] || "Connection URL generated automatically"}
+          />
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Nilai ini dikirim ke backend sebagai `connection.url`.
+          </p>
+        </div>
+
+        {connectionAdvancedFields.length > 0 ? (
+          <Collapsible open={isConnectionAdvancedOpen} onOpenChange={setIsConnectionAdvancedOpen}>
+            <CollapsibleTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-8 justify-start border-border bg-background px-3 text-xs font-medium text-foreground shadow-sm hover:bg-primary/10 hover:text-primary"
+              >
+                Advanced Connection Options
+                <ChevronDown
+                  className={`ml-1 h-4 w-4 transition-transform ${isConnectionAdvancedOpen ? "rotate-180" : ""}`}
+                />
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="mt-2 border-l border-border pl-4">
+              <div className="space-y-3">
+                {connectionAdvancedFields.map(renderField)}
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+        ) : null}
+      </div>
+    );
+  };
+
   const handleSubmit = async () => {
-    const missingField = essentialFields.find(
-      (field) => !(config[field.key] || "").trim()
+    const submissionConfig = {
+      ...config,
+      ...(usesStructuredSinkConnection
+        ? { "connection.url": generatedConnectionUrl }
+        : {}),
+    };
+
+    if (usesStructuredSinkConnection) {
+      const structuredMissingField = [
+        { key: SINK_CONNECTION_HOST_KEY, label: "IP / Host" },
+        { key: SINK_CONNECTION_PORT_KEY, label: "Port" },
+        { key: SINK_CONNECTION_DATABASE_KEY, label: sinkConnectionCoreFieldLabels[selectedDbType] || "Database" },
+      ].find((field) => !(submissionConfig[field.key] || "").trim());
+
+      if (structuredMissingField) {
+        toast.error(`Field wajib belum diisi: ${structuredMissingField.label}`);
+        return;
+      }
+    }
+
+    const missingField = visibleEssentialFields.find(
+      (field) => !(submissionConfig[field.key] || "").trim()
     );
 
     if (missingField) {
@@ -1322,7 +1801,7 @@ export function ConfigurationForm({
           return true;
         });
 
-        const missingDep = requiredDepFields.find((key) => !(config[key] || "").trim());
+        const missingDep = requiredDepFields.find((key) => !(submissionConfig[key] || "").trim());
         if (missingDep) {
           toast.error(`Field terkait ${rule.trigger} wajib diisi: ${missingDep}`);
           return;
@@ -1344,9 +1823,10 @@ export function ConfigurationForm({
     const payload = {
       name: targetConnectorName,
       config: Object.fromEntries(
-        [...Object.entries(preservedConfig), ...Object.entries(config)].filter(
+        [...Object.entries(preservedConfig), ...Object.entries(submissionConfig)].filter(
           ([key, value]) =>
             key !== "name" &&
+            !isVirtualSinkConnectionKey(key) &&
             (value.trim() !== "" || allowEmptyStringConfigKeys.has(key))
         )
       ),
@@ -1411,7 +1891,7 @@ export function ConfigurationForm({
   return (
     <div className="rounded-lg border border-border bg-card p-5">
       <div className="mb-4 flex items-center gap-2">
-        <div className={`flex h-8 w-8 items-center justify-center rounded-md ${isSource ? "bg-primary/10 text-primary" : "bg-accent/10 text-accent"}`}>
+        <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary/10 text-primary">
           <Settings className="h-4 w-4" />
         </div>
         <div>
@@ -1455,38 +1935,70 @@ export function ConfigurationForm({
             </Select>
           </div>
 
-          {essentialFields.map(renderField)}
+          {shouldShowSpecialTemplateSelector ? (
+            <div className="rounded-lg border border-border/70 bg-muted/20 p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-sm font-medium text-foreground">{specialTemplateConfig.title}</p>
+                  <p className="text-xs text-muted-foreground">{specialTemplateConfig.description}</p>
+                </div>
+                <Select
+                  value={specialTemplate}
+                  onValueChange={(value: "generic" | "oracle-clickhouse") =>
+                    onSpecialTemplateChange?.(value)
+                  }
+                >
+                  <SelectTrigger className="w-full bg-background sm:w-[280px]">
+                    <SelectValue placeholder="Pilih template" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="generic">{specialTemplateConfig.genericLabel}</SelectItem>
+                    <SelectItem value="oracle-clickhouse">{specialTemplateConfig.specialLabel}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          ) : null}
 
-          <Collapsible open={isOptionalOpen} onOpenChange={setIsOptionalOpen}>
-            <CollapsibleTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full justify-between font-medium"
-              >
-                Field Tambahan (Opsional)
-                <ChevronDown
-                  className={`h-4 w-4 transition-transform ${isOptionalOpen ? "rotate-180" : ""}`}
-                />
-              </Button>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="space-y-3 pt-3">
-              {optionalFields.map(renderField)}
-            </CollapsibleContent>
-          </Collapsible>
+          {shouldRenderEmbeddedSpecialForm ? embeddedSpecialForm : (
+            <>
+              {renderStructuredSinkConnectionSection()}
+              {visibleEssentialFields.map(renderField)}
+
+              <Collapsible open={isOptionalOpen} onOpenChange={setIsOptionalOpen}>
+                <CollapsibleTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full justify-between font-medium hover:bg-primary/10 hover:text-primary"
+                  >
+                    Field Tambahan (Opsional)
+                    <ChevronDown
+                      className={`h-4 w-4 transition-transform ${isOptionalOpen ? "rotate-180" : ""}`}
+                    />
+                  </Button>
+                </CollapsibleTrigger>
+                <CollapsibleContent className="space-y-3 pt-3">
+                  {optionalFields.map(renderField)}
+                </CollapsibleContent>
+              </Collapsible>
+            </>
+          )}
         </div>
       </ScrollArea>
 
-      <Button className="mt-4 w-full" onClick={handleSubmit} disabled={isSubmitting}>
-        <Send className="mr-2 h-4 w-4" />
-        {isSubmitting
-          ? mode === "edit"
-            ? "Saving..."
-            : "Applying..."
-          : mode === "edit"
-            ? "Save Configuration"
-            : "Apply Configuration"}
-      </Button>
+      {!shouldRenderEmbeddedSpecialForm ? (
+        <Button className="mt-4 w-full" onClick={handleSubmit} disabled={isSubmitting}>
+          <Send className="mr-2 h-4 w-4" />
+          {isSubmitting
+            ? mode === "edit"
+              ? "Saving..."
+              : "Applying..."
+            : mode === "edit"
+              ? "Save Configuration"
+              : "Apply Configuration"}
+        </Button>
+      ) : null}
     </div>
   );
 }

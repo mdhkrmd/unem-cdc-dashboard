@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "@/hooks/use-toast";
-import { BookOpenText, Check, Copy, Database, ShieldCheck, Workflow } from "lucide-react";
+import { BookOpenText, Check, ChevronDown, Copy, Database, ShieldCheck, Workflow } from "lucide-react";
 
 type CDCGuidanceItem = {
   id: string;
@@ -25,6 +25,7 @@ type CDCGuidanceItem = {
 };
 
 type CommandBlock = {
+  phase: "prerequisite" | "source" | "sink";
   title: string;
   sql: string;
   status: "required" | "optional";
@@ -43,320 +44,424 @@ const sections: DocSection[] = [
   {
     id: "postgresql",
     title: "PostgreSQL",
-    summary: "Gunakan role khusus Debezium untuk memastikan akses CDC terkontrol, aman, dan mudah diaudit.",
+    summary:
+      "Dokumentasi PostgreSQL ini dibagi menjadi tiga bagian: persiapan engine, hak akses saat database menjadi source CDC, dan hak akses saat database dipakai sebagai sink.",
     steps: [
-      "Buat role Debezium dan berikan akses minimum untuk koneksi, schema, dan membaca tabel.",
-      "Sesuaikan parameter WAL untuk kebutuhan CDC dan pastikan wal_level bernilai logical.",
-      "Setelah mengubah parameter yang butuh restart, restart service PostgreSQL agar konfigurasi aktif.",
-      "Jika publication dibuat otomatis oleh Debezium, tambahkan hak CREATE di level database.",
+      "Mulai dari prerequisite engine: pastikan wal_level sudah logical sebelum connector dijalankan.",
+      "Jika PostgreSQL berperan sebagai source, buat user CDC khusus dan berikan hak baca minimum pada schema serta tabel yang akan dipantau.",
+      "Jika PostgreSQL berperan sebagai sink, siapkan schema target dan berikan hak tulis hanya pada area yang memang dipakai ingest.",
+      "Setelah perubahan parameter database, lakukan verifikasi agar client yakin konfigurasi yang aktif sudah sesuai dengan kebutuhan CDC.",
     ],
     blocks: [
       {
-        title: "Runtime minimum",
+        phase: "prerequisite",
+        title: "Prerequisite engine",
         status: "required",
-        sql: `CREATE ROLE debezium WITH LOGIN PASSWORD '***' REPLICATION;
-GRANT CONNECT ON DATABASE <nama_db> TO debezium;
-GRANT USAGE ON SCHEMA public TO debezium;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO debezium;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO debezium;
-
-GRANT ALL PRIVILEGES ON DATABASE <nama_db> TO debezium;`,
-      },
-      {
-        title: "Ubah WAL Size",
-        status: "required",
-        sql: `ALTER SYSTEM SET max_wal_senders = 35;
+        sql: `-- WAL level wajib logical untuk CDC PostgreSQL
 ALTER SYSTEM SET wal_level = 'logical';
-ALTER SYSTEM SET log_statement = 'all';
-ALTER SYSTEM SET log_min_duration_statement = 0;
-ALTER SYSTEM SET max_wal_size = '5GB';
-ALTER SYSTEM SET wal_keep_size = '2GB';
-
 SHOW wal_level;
--- harus menghasilkan: logical
--- restart PostgreSQL diperlukan setelah perubahan parameter tertentu`,
+
+-- Lebih aman dan mudah diaudit jika satu publication dipakai untuk satu tabel
+CREATE PUBLICATION m_cdc_publication FOR TABLE employees;
+
+-- Implementasi perubahan wal_level memerlukan restart PostgreSQL`,
       },
       {
-        title: "Grant privileges",
+        phase: "source",
+        title: "Source: role CDC dan akses baca",
         status: "required",
-        sql: `GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO debezium;
-GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO debezium;
-GRANT USAGE ON SCHEMA public TO debezium;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO debezium;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO debezium;`,
+        sql: `CREATE ROLE cdc WITH REPLICATION LOGIN PASSWORD 'password';
+GRANT CONNECT ON DATABASE postgres TO cdc;
+GRANT USAGE ON SCHEMA public TO cdc;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO cdc;
+ALTER USER cdc WITH REPLICATION;
+ALTER TABLE employees REPLICA IDENTITY FULL;
+CREATE PUBLICATION m_cdc_publication FOR TABLE employees;`,
       },
       {
-        title: "Create publication",
+        phase: "sink",
+        title: "Sink: schema dan hak tulis",
         status: "required",
-        sql: `CREATE PUBLICATION <nama_publikasi> FOR TABLE <schema.table>;`,
-      },
-      {
-        title: "Jika Debezium membuat publication",
-        status: "optional",
-        sql: `GRANT CREATE ON DATABASE appdb TO debezium;`,
+        sql: `CREATE USER sink_user_sqlserver WITH PASSWORD 'SinkPass123!';
+CREATE SCHEMA IF NOT EXISTS b2b;
+GRANT USAGE ON SCHEMA b2b TO sink_user_sqlserver;
+GRANT CONNECT ON DATABASE b2b_dest TO sink_user_sqlserver;
+GRANT INSERT, UPDATE, DELETE, SELECT ON ALL TABLES IN SCHEMA b2b TO sink_user_sqlserver;
+GRANT SELECT, INSERT, UPDATE ON TABLE b2b.employee TO sink_user_sqlserver;
+GRANT DELETE ON TABLE b2b.employee TO sink_user_sqlserver;`,
       },
     ],
     notes: [
-      "Butuh REPLICATION untuk replication slot dan stream WAL.",
-      "Jika publication dibuat manual oleh admin, hak CREATE bisa dihindari.",
+      "Pada source PostgreSQL, `REPLICATION`, `REPLICA IDENTITY FULL`, dan publication adalah bagian penting agar perubahan baris bisa terbaca lengkap oleh connector.",
+      "Pada sink PostgreSQL, utamakan grant pada schema tujuan saja agar area tulis tetap terkontrol.",
+    ],
+  },
+  {
+    id: "citus",
+    title: "Citus",
+    summary:
+      "Citus tetap mengikuti prinsip PostgreSQL, tetapi ada tambahan penting: prerequisite dan konfigurasi CDC harus diterapkan di seluruh node, bukan hanya coordinator.",
+    steps: [
+      "Pastikan wal_level logical aktif di semua node Citus, termasuk coordinator dan seluruh worker.",
+      "Verifikasi extension `citus` tersedia, lalu distribusikan tabel yang memang akan dipakai di arsitektur target.",
+      "Jika Citus menjadi source, siapkan role CDC dan publication sesuai tabel yang dipantau.",
+      "Jika Citus menjadi sink, buat schema target dan grant hak tulis pada schema yang akan menerima data dari connector.",
+    ],
+    blocks: [
+      {
+        phase: "prerequisite",
+        title: "Prerequisite cluster Citus",
+        status: "required",
+        sql: `ALTER SYSTEM SET wal_level = 'logical';
+SHOW wal_level;
+
+-- Jalankan di semua node, tidak hanya coordinator
+CREATE EXTENSION IF NOT EXISTS citus;
+SELECT * FROM pg_extension WHERE extname = 'citus';
+
+-- Distribusikan tabel yang memang akan dijadikan sink
+SELECT create_distributed_table('employees', 'id');
+
+-- Lebih baik satu publication untuk satu tabel
+CREATE PUBLICATION m_cdc_publication FOR TABLE employees;`,
+      },
+      {
+        phase: "source",
+        title: "Source: role CDC dan publication",
+        status: "required",
+        sql: `CREATE ROLE cdc WITH REPLICATION LOGIN PASSWORD 'password';
+GRANT CONNECT ON DATABASE cdc_source TO cdc;
+GRANT USAGE ON SCHEMA public TO cdc;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO cdc;
+ALTER USER cdc WITH REPLICATION;
+GRANT USAGE ON SCHEMA public TO cdc;
+ALTER PUBLICATION citus_publication OWNER TO cdc;
+GRANT pg_read_all_stats TO cdc;
+SELECT create_distributed_table('employees', 'id');
+ALTER TABLE employees REPLICA IDENTITY FULL;
+CREATE PUBLICATION citus_publication FOR TABLE employees;`,
+      },
+      {
+        phase: "sink",
+        title: "Sink: schema target dan hak tulis",
+        status: "required",
+        sql: `CREATE ROLE sink_mysql WITH LOGIN PASSWORD 'password';
+GRANT CONNECT ON DATABASE postgres TO sink_mysql;
+CREATE SCHEMA IF NOT EXISTS cdc;
+GRANT USAGE ON SCHEMA cdc TO sink_mysql;
+GRANT INSERT, UPDATE, DELETE, SELECT ON ALL TABLES IN SCHEMA cdc TO sink_mysql;
+SELECT create_distributed_table('employees', 'id');
+GRANT SELECT, INSERT, UPDATE ON TABLE cdc.employees TO sink_mysql;
+GRANT DELETE ON TABLE cdc.employees TO sink_mysql;`,
+      },
+    ],
+    notes: [
+      "Kesalahan yang paling sering terjadi di Citus adalah hanya mengubah coordinator. Untuk CDC, seluruh node harus konsisten.",
+      "Jika tabel sink memang tabel distributed, proses `create_distributed_table(...)` perlu dimasukkan ke urutan implementasi client.",
     ],
   },
   {
     id: "mysql",
     title: "MySQL",
-    summary: "Pastikan user Debezium memiliki akses snapshot awal serta kemampuan membaca binlog secara berkelanjutan.",
+    summary:
+      "Untuk MySQL, client perlu membedakan dua hal: prerequisite binlog agar event CDC lengkap, dan hak akses user saat MySQL menjadi source atau sink.",
     steps: [
-      "Buat user Debezium khusus, lalu beri privilege runtime minimum global.",
-      "Berikan akses tabel sumber yang akan dipantau CDC.",
-      "Setelah grant selesai, lakukan FLUSH PRIVILEGES agar perubahan aktif.",
+      "Cek dulu pengaturan binlog agar perubahan baris dikirim dalam format yang cocok untuk CDC.",
+      "Jika MySQL menjadi source, buat user CDC yang bisa membaca database dan replication log.",
+      "Jika MySQL menjadi sink, grant difokuskan pada hak tulis di schema target yang akan diisi connector.",
+      "Lakukan `FLUSH PRIVILEGES` setelah perubahan user/privilege agar konfigurasi segera aktif.",
     ],
     blocks: [
       {
-        title: "Runtime minimum umum",
+        phase: "prerequisite",
+        title: "Prerequisite binlog MySQL",
         status: "required",
-        sql: `CREATE USER 'debezium'@'%' IDENTIFIED BY '***';
-GRANT SELECT, SHOW DATABASES, REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'debezium'@'%';
-GRANT ALL PRIVILEGES ON test_cdc_source.orders TO 'debezium'@'%';
+        sql: `-- Cek pengaturan saat ini
+SHOW VARIABLES LIKE 'binlog_format';
+SHOW VARIABLES LIKE 'binlog_row_image';
 
-GRANT REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'debezium'@'%';
-GRANT REPLICATION CLIENT ON *.* TO 'debezium'@'%';
-
+-- Jika belum sesuai, atur agar perubahan row terkirim lengkap
+SET GLOBAL binlog_format = 'ROW';
+SET GLOBAL binlog_row_image = 'FULL';
+SHOW VARIABLES LIKE 'log_bin';`,
+      },
+      {
+        phase: "source",
+        title: "Source: user CDC dan akses replication",
+        status: "required",
+        sql: `CREATE USER 'cdc_user'@'%' IDENTIFIED BY 'cdc_password';
+GRANT SELECT, RELOAD, SHOW DATABASES, REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'cdc_user'@'%';
+FLUSH PRIVILEGES;`,
+      },
+      {
+        phase: "sink",
+        title: "Sink: hak tulis pada schema target",
+        status: "required",
+        sql: `CREATE USER 'sink'@'%' IDENTIFIED BY 'password';
+GRANT INSERT, UPDATE, DELETE, SELECT, CREATE, ALTER ON cdc_sink.* TO 'sink';
 FLUSH PRIVILEGES;`,
       },
     ],
-    notes: ["Debezium membaca binlog dan melakukan SELECT saat initial snapshot."],
+    notes: [
+      "Prerequisite `binlog_format=ROW` dan `binlog_row_image=FULL` sangat membantu agar event update/delete tidak kehilangan konteks data lama.",
+      "Pada source, user CDC tidak perlu dijadikan user aplikasi umum. Pisahkan akun untuk mempermudah audit.",
+    ],
   },
   {
     id: "mariadb",
     title: "MariaDB",
-    summary: "Skema hak akses sejalan dengan MySQL: membaca snapshot awal dan log replikasi untuk perubahan data.",
+    summary:
+      "MariaDB mengikuti pola yang hampir sama dengan MySQL: siapkan row-based logging sebagai prerequisite, lalu bedakan grant untuk peran source dan sink.",
     steps: [
-      "Buat user Debezium dan berikan privilege minimum global.",
-      "Berikan akses pada tabel yang menjadi sumber CDC.",
-      "Aktifkan perubahan grant melalui FLUSH PRIVILEGES.",
+      "Verifikasi lebih dulu pengaturan binlog sebelum connector diaktifkan.",
+      "Jika MariaDB menjadi source, buat user CDC yang bisa membaca data awal dan replication log.",
+      "Jika MariaDB menjadi sink, grant difokuskan pada schema tujuan agar connector dapat membuat atau mengubah objek yang dibutuhkan.",
+      "Selesaikan dengan `FLUSH PRIVILEGES` agar perubahan user langsung berlaku.",
     ],
     blocks: [
       {
-        title: "Runtime minimum umum",
+        phase: "prerequisite",
+        title: "Prerequisite binlog MariaDB",
         status: "required",
-        sql: `CREATE USER 'debezium'@'%' IDENTIFIED BY '***';
-GRANT SELECT, SHOW DATABASES, REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'debezium'@'%';
-GRANT ALL PRIVILEGES ON test_cdc_source.orders TO 'debezium'@'%';
+        sql: `-- Cek pengaturan saat ini
+SHOW VARIABLES LIKE 'binlog_format';
+SHOW VARIABLES LIKE 'binlog_row_image';
 
-GRANT REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'debezium'@'%';
-GRANT REPLICATION CLIENT ON *.* TO 'debezium'@'%';
-
+-- Jika belum sesuai, atur agar perubahan row terkirim lengkap
+SET GLOBAL binlog_format = 'ROW';
+SET GLOBAL binlog_row_image = 'FULL';
+SHOW VARIABLES LIKE 'log_bin';`,
+      },
+      {
+        phase: "source",
+        title: "Source: user CDC dan akses replication",
+        status: "required",
+        sql: `CREATE USER 'cdc_user'@'%' IDENTIFIED BY 'cdc_password';
+GRANT SELECT, RELOAD, SHOW DATABASES, REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'cdc_user'@'%';
+FLUSH PRIVILEGES;`,
+      },
+      {
+        phase: "sink",
+        title: "Sink: hak tulis pada schema target",
+        status: "required",
+        sql: `CREATE USER 'sink_user_sqlserver'@'%' IDENTIFIED BY 'password_sink';
+GRANT INSERT, UPDATE, DELETE, SELECT, CREATE, ALTER ON sink_sqlserver.* TO 'sink_user_sqlserver'@'%';
 FLUSH PRIVILEGES;`,
       },
     ],
-    notes: ["Sama prinsipnya dengan MySQL: binlog + snapshot read."],
+    notes: [
+      "Secara implementasi, MariaDB pada dokumen ini mengikuti pola MySQL: snapshot read plus replication log read.",
+      "Jika environment client memiliki perbedaan fitur versi MariaDB, validasi dulu apakah `binlog_row_image` tersedia dan aktif.",
+    ],
   },
   {
     id: "sql-server",
     title: "SQL Server",
-    summary: "CDC SQL Server memerlukan aktivasi awal oleh sysadmin, kemudian akun Debezium diberi hak baca yang relevan.",
+    summary:
+      "Pada SQL Server, ada dua lapis pekerjaan yang perlu dijelaskan ke client: prerequisite aktivasi CDC oleh akun berprivilege tinggi, lalu pembuatan akun source/sink sesuai kebutuhan operasional.",
     steps: [
-      "Lakukan enable CDC pada database dan tabel satu kali dari akun berprivilege tinggi.",
-      "Siapkan login/user Debezium dan grant hak server-level + database-level.",
-      "Verifikasi status CDC, tracking table, dan SQL Server Agent sebelum konektor dijalankan.",
+      "Mulai dari prerequisite: cek status SQL Server Agent, enable CDC di level database, lalu enable tabel yang akan dipantau.",
+      "Jika SQL Server menjadi source, buat login/user CDC dan beri akses baca ke tabel sumber serta schema CDC.",
+      "Jika SQL Server menjadi sink, beri hak baca, tulis, dan DDL seperlunya pada user sink.",
+      "Akhiri dengan verifikasi agar client tahu database dan tabel memang sudah tercatat sebagai objek CDC aktif.",
     ],
     blocks: [
       {
-        title: "Setup/admin (sekali, oleh sysadmin)",
+        phase: "prerequisite",
+        title: "Prerequisite aktivasi CDC",
         status: "required",
-        sql: `EXEC sys.sp_cdc_enable_db;
-EXEC sys.sp_cdc_enable_table 
-  @source_schema = 'dbo',
-  @source_name   = 'orders',
-  @role_name     = 'dbz_reader';`,
-      },
-      {
-        title: "Runtime akun Debezium",
-        status: "required",
-        sql: `GRANT VIEW SERVER STATE TO [debezium_login];
+        sql: `SELECT servicename, status_desc
+FROM sys.dm_server_services
+WHERE servicename LIKE 'SQL Server Agent%';
 
-CREATE USER [debezium_user] FOR LOGIN [debezium_login];
-GRANT VIEW DATABASE STATE TO [debezium_user];
-GRANT SELECT ON SCHEMA::dbo TO [debezium_user];
-GRANT SELECT ON SCHEMA::cdc TO [debezium_user];
-EXEC sp_addrolemember N'dbz_reader', N'debezium_user';`,
-      },
-      {
-        title: "Cek CDC enabled dan status tabel",
-        status: "required",
-        sql: `SELECT name, is_cdc_enabled FROM sys.databases 
-WHERE name = 'TestDatabase'
+USE cdc_sumber; -- Ganti dengan nama database kamu
+EXEC sys.sp_cdc_enable_db;
 
-SELECT name, is_cdc_enabled FROM sys.databases 
-WHERE name = 'sink_mssql'
-
-select name,type,type_desc,is_tracked_by_cdc from sys.tables 
-WHERE name = 'orders_sink'`,
-      },
-      {
-        title: "Enable SQL Agent dan validasi akhir",
-        status: "optional",
-        sql: `EXEC xp_servicecontrol 'QUERYSTATE', 'SQLServerAgent';
-
-SELECT servicename, status_desc FROM sys.dm_server_services 
-WHERE servicename = 'SQL Server Agent (MSSQLSERVER)';
-
+-- Verifikasi database sudah CDC enabled
 SELECT name, is_cdc_enabled
 FROM sys.databases
-WHERE name = 'TestDatabase';
+WHERE name = DB_NAME();
 
-SELECT s.name AS schema_name, t.name AS table_name, t.is_tracked_by_cdc
-FROM sys.tables t
-JOIN sys.schemas s ON s.schema_id = t.schema_id
-WHERE s.name = 'dbo' AND t.name = 'orders_sink';
+CREATE TABLE dbo.employee (
+  id INT IDENTITY(1,1) PRIMARY KEY,
+  first_name VARCHAR(50),
+  last_name VARCHAR(50),
+  position VARCHAR(50),
+  salary DECIMAL(18, 2),
+  hire_date DATE,
+  updated_at DATETIME DEFAULT GETDATE()
+);
 
-EXEC sys.sp_cdc_help_change_data_capture;`,
+EXEC sys.sp_cdc_enable_table 
+  @source_schema = N'dbo',
+  @source_name = N'employee',
+  @role_name = NULL,
+  @supports_net_changes = 1;
+
+SELECT name, is_tracked_by_cdc
+FROM sys.tables
+WHERE name = 'employee';`,
+      },
+      {
+        phase: "source",
+        title: "Source: login dan user CDC",
+        status: "required",
+        sql: `CREATE LOGIN cdc_user WITH PASSWORD = 'PasswordKuat123!';
+CREATE USER cdc_user FOR LOGIN cdc_user;
+GRANT SELECT ON dbo.employee TO cdc_user;
+GRANT SELECT ON SCHEMA::cdc TO cdc_user;
+ALTER ROLE db_datareader ADD MEMBER cdc_user;`,
+      },
+      {
+        phase: "sink",
+        title: "Sink: login dan user target ingest",
+        status: "required",
+        sql: `CREATE LOGIN sink_user WITH PASSWORD = 'P@ssw0rd';
+CREATE USER sink_user FOR LOGIN sink_user;
+ALTER ROLE db_datareader ADD MEMBER sink_user;
+ALTER ROLE db_datawriter ADD MEMBER sink_user;
+ALTER ROLE db_ddladmin ADD MEMBER sink_user;`,
       },
     ],
     notes: [
-      "Enable CDC wajib dilakukan dulu oleh akun dengan hak akses tinggi.",
-      "Runtime Debezium cukup baca CDC artifacts dan tabel sumber.",
+      "Untuk SQL Server, bagian prerequisite memang lebih dominan karena CDC tidak aktif otomatis dan harus di-enable lebih dulu.",
+      "Schema `cdc` harus bisa dibaca oleh user source, karena di situlah metadata dan perubahan CDC disimpan.",
     ],
   },
   {
     id: "oracle",
-    title: "Oracle (umum: LogMiner)",
-    summary: "Oracle memerlukan konfigurasi lebih rinci karena sensitif terhadap arsitektur CDB/PDB dan mekanisme LogMiner.",
+    title: "Oracle",
+    summary:
+      "Oracle adalah section yang paling sensitif untuk implementasi client karena prerequisite-nya melibatkan mode database, logging, arsitektur CDB/PDB, dan grant LogMiner.",
     steps: [
-      "Buat user connector, berikan session/object privilege dasar, dan atur quota.",
-      "Jalankan grant CDC sebagai SYSTEM/SYS pada container yang sesuai.",
-      "Aktifkan supplemental logging agar perubahan row dapat ditangkap secara lengkap.",
-      "Jika memakai common user (root), pastikan grant CONTAINER=ALL dan lanjutkan grant pada PDB.",
+      "Kerjakan prerequisite terlebih dahulu dari akun `sysdba`: aktifkan ARCHIVELOG, FORCE LOGGING, dan supplemental logging.",
+      "Jika Oracle menjadi source, siapkan common user untuk LogMiner dan user schema aplikasi pada PDB yang memuat tabel sumber.",
+      "Jika Oracle menjadi sink, fokuskan grant pada kemampuan membuat session dan menulis ke tabel target.",
+      "Karena Oracle sensitif terhadap container, selalu pastikan query dijalankan pada root atau PDB yang benar sebelum eksekusi.",
     ],
     blocks: [
       {
-        title: "Runtime minimum praktis (LogMiner)",
+        phase: "prerequisite",
+        title: "Prerequisite database dan LogMiner",
         status: "required",
-        sql: `CREATE USER ORACLECDC IDENTIFIED BY "YourPassword123";
-GRANT CREATE SESSION, CREATE TABLE, CREATE TRIGGER TO ORACLECDC;
-ALTER USER ORACLECDC QUOTA UNLIMITED ON USERS;`,
-      },
-      {
-        title: "Grant akses CDC (jalankan sebagai SYSTEM/SYS)",
-        status: "required",
-        sql: `ALTER SESSION SET CONTAINER = XEPDB1;
+        sql: `-- Akses via sqlplus / as sysdba
+SELECT LOG_MODE FROM V$DATABASE;
 
-GRANT CREATE SESSION TO ORACLECDC;
-GRANT CREATE TABLE TO ORACLECDC;
-GRANT CREATE TRIGGER TO ORACLECDC;
-GRANT UNLIMITED TABLESPACE TO ORACLECDC;
+-- Jika masih NOARCHIVELOG, aktifkan ARCHIVELOG
+SHUTDOWN IMMEDIATE;
+STARTUP MOUNT;
+ALTER DATABASE ARCHIVELOG;
+ALTER DATABASE OPEN;
+ARCHIVE LOG LIST;
 
-GRANT SELECT_CATALOG_ROLE TO ORACLECDC;
-GRANT EXECUTE_CATALOG_ROLE TO ORACLECDC;
-GRANT LOGMINING TO ORACLECDC;
-GRANT SELECT ANY TRANSACTION TO ORACLECDC;
-GRANT FLASHBACK ANY TABLE TO ORACLECDC;
-GRANT SELECT ANY TABLE TO ORACLECDC;`,
+ALTER DATABASE ADD SUPPLEMENTAL LOG DATA;
+ALTER DATABASE FORCE LOGGING;
+SELECT SUPPLEMENTAL_LOG_DATA_MIN, FORCE_LOGGING FROM V$DATABASE;`,
       },
       {
-        title: "Supplemental logging (wajib CDC)",
+        phase: "source",
+        title: "Source: common user LogMiner dan schema aplikasi",
         status: "required",
-        sql: `ALTER DATABASE ADD SUPPLEMENTAL LOG DATA;
-ALTER TABLE ORACLECDC.ORDERS ADD SUPPLEMENTAL LOG DATA (ALL) COLUMNS;`,
-      },
-      {
-        title: "Root (common user) + grant di PDB",
-        status: "optional",
-        sql: `SHOW CON_NAME;
-CREATE USER C##DBZ IDENTIFIED BY "StrongPass123";
+        sql: `-- Masuk ke CDB root
+ALTER SESSION SET CONTAINER = CDB$ROOT;
+
+CREATE USER C##DBZ IDENTIFIED BY "StrongPass123"
+DEFAULT TABLESPACE USERS
+TEMPORARY TABLESPACE TEMP
+QUOTA UNLIMITED ON USERS;
+
 GRANT CREATE SESSION, SET CONTAINER, LOGMINING TO C##DBZ CONTAINER=ALL;
-GRANT SELECT_CATALOG_ROLE TO C##DBZ CONTAINER=ALL;
-GRANT EXECUTE_CATALOG_ROLE TO C##DBZ CONTAINER=ALL;
-GRANT SELECT ANY TRANSACTION TO C##DBZ CONTAINER=ALL;
+GRANT SELECT_CATALOG_ROLE, EXECUTE_CATALOG_ROLE TO C##DBZ CONTAINER=ALL;
+GRANT SELECT ANY TRANSACTION, SELECT ANY TABLE TO C##DBZ CONTAINER=ALL;
 GRANT FLASHBACK ANY TABLE TO C##DBZ CONTAINER=ALL;
-GRANT SELECT ANY TABLE TO C##DBZ CONTAINER=ALL;
 
+-- Pindah ke PDB target
 ALTER SESSION SET CONTAINER = XEPDB1;
-GRANT CREATE SESSION TO C##DBZ;
-GRANT SELECT ON ORACLECDC.ORDERS TO C##DBZ;`,
+CREATE USER ORACLECDC IDENTIFIED BY "AppPassword123";
+GRANT CREATE SESSION, CREATE TABLE, CREATE TRIGGER TO ORACLECDC;
+ALTER USER ORACLECDC QUOTA UNLIMITED ON USERS;
+GRANT SELECT ANY TABLE TO C##DBZ;
+
+CREATE TABLE SOURCE_CDC.EMPLOYEES (
+  employee_id NUMBER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  first_name VARCHAR2(50),
+  last_name VARCHAR2(50),
+  email VARCHAR2(100),
+  hire_date DATE DEFAULT SYSDATE,
+  salary NUMBER(10, 2),
+  department_id NUMBER
+);
+
+GRANT SELECT ON SOURCE_CDC.EMPLOYEES TO C##DBZ;
+ALTER TABLE SOURCE_CDC.EMPLOYEES ADD SUPPLEMENTAL LOG DATA (ALL) COLUMNS;`,
+      },
+      {
+        phase: "sink",
+        title: "Sink: user target dan hak tulis",
+        status: "required",
+        sql: `CREATE USER sink_user_sqlserver IDENTIFIED BY password;
+GRANT CONNECT, RESOURCE TO sink_user_sqlserver;
+GRANT CREATE SESSION TO sink_user_sqlserver;
+GRANT INSERT ANY TABLE TO sink_user_sqlserver;
+GRANT UPDATE ANY TABLE TO sink_user_sqlserver;
+GRANT DELETE ANY TABLE TO sink_user_sqlserver;
+GRANT SELECT ANY TABLE TO sink_user_sqlserver;
+ALTER USER sink_user_sqlserver QUOTA UNLIMITED ON USERS;`,
       },
     ],
     notes: [
-      "Oracle lebih rumit dan sensitif terhadap versi serta arsitektur (CDB/PDB, LogMiner).",
-      "Untuk beberapa kasus, lebih baik menjalankan query akses dari console: sqlplus / as sysdba.",
+      "Sebagian query Oracle memang lebih aman dijalankan lewat `sqlplus / as sysdba`, terutama yang terkait ARCHIVELOG, container, dan LogMiner.",
+      "Pada source Oracle, supplemental logging level tabel tetap penting agar perubahan update dapat direkonstruksi dengan benar.",
     ],
   },
   {
     id: "clickhouse",
-    title: "ClickHouse (OLAP target/sink)",
-    summary: "Dalam arsitektur Debezium, ClickHouse umumnya digunakan sebagai sink untuk kebutuhan analitik.",
+    title: "ClickHouse",
+    summary:
+      "Pada dokumen ini, ClickHouse diposisikan sebagai sink. Fokus utamanya adalah menyiapkan user, database target, dan hak akses yang cukup untuk ingest serta pembuatan tabel.",
     steps: [
-      "Jika ClickHouse sebagai target ingest, beri hak INSERT dan hak DDL bila auto-create/evolve aktif.",
-      "Jika untuk analitik read-only, cukup beri hak SELECT.",
-      "Alternatif lain: gunakan user CDC khusus dan cek hasil grant setelah konfigurasi.",
+      "Siapkan user sink khusus agar aktivitas ingest tidak bercampur dengan user analitik atau admin.",
+      "Pastikan database target sudah ada, atau izinkan connector membuatnya jika memang skenario client menghendaki auto-create.",
+      "Berikan hak `SHOW TABLES`, `CREATE TABLE`, dan hak DML pada database atau tabel yang menjadi tujuan ingest.",
+      "Verifikasi hasil akhirnya dengan `SHOW GRANTS` agar tim client bisa mengecek hak akses yang benar-benar aktif.",
     ],
     blocks: [
       {
-        title: "ClickHouse sebagai target ingest",
+        phase: "sink",
+        title: "Sink: user dan grant utama ClickHouse",
         status: "required",
-        sql: `CREATE USER debezium_sink IDENTIFIED WITH sha256_password BY '***';
-GRANT INSERT ON analytics.* TO debezium_sink;
-GRANT CREATE TABLE, ALTER TABLE, DROP TABLE ON analytics.* TO debezium_sink;
-GRANT SELECT ON analytics.* TO debezium_sink;
+        sql: `CREATE USER sink_user_oracle IDENTIFIED WITH sha256_password BY 'password_sink';
+CREATE DATABASE IF NOT EXISTS cdc_sink_oracle;
+GRANT ALL ON cdc_sink_oracle.* TO sink_user_oracle;
 
-GRANT SELECT ON analytics.* TO analyst_ro;`,
-      },
-      {
-        title: "Alternatif user CDC",
-        status: "optional",
-        sql: `CREATE USER IF NOT EXISTS cdc_user IDENTIFIED WITH plaintext_password BY 'strong_password';
-GRANT SELECT, INSERT, UPDATE, DELETE ON clickhouse_cdc.orders TO cdc_user;
-GRANT SELECT, INSERT, UPDATE, DELETE ON clickhouse_cdc.orders_cdc TO cdc_user;
-GRANT SHOW TABLES, CREATE TABLE ON clickhouse_cdc.* TO cdc_user;
-SHOW GRANTS FOR cdc_user;`,
-      },
-    ],
-    notes: ["Debezium bukan source connector ClickHouse; biasanya ClickHouse dipakai sebagai sink via Kafka Connect sink connector."],
-  },
-  {
-    id: "citus",
-    title: "Citus",
-    summary: "Untuk mengaktifkan fitur CDC pada Citus, terapkan konfigurasi PostgreSQL di semua node Citus: coordinator dan seluruh worker.",
-    steps: [
-      "Terapkan konfigurasi CDC pada semua node Citus, bukan hanya satu node: coordinator dan seluruh worker.",
-      "Konfigurasi bisa dilakukan lewat ALTER SYSTEM atau dengan mengubah postgresql.conf secara langsung.",
-      "Setelah parameter diubah, PostgreSQL harus direstart agar konfigurasi aktif. Reload saja tidak cukup untuk perubahan ini.",
-    ],
-    blocks: [
-      {
-        title: "Aktifkan CDC pada Citus (ALTER SYSTEM, jalankan di semua node)",
-        status: "required",
-        sql: `ALTER SYSTEM SET wal_level = 'logical';
-ALTER SYSTEM SET citus.enable_change_data_capture = 'on';`,
-      },
-      {
-        title: "Aktifkan CDC pada Citus (postgresql.conf, di semua node)",
-        status: "required",
-        sql: `wal_level = 'logical'
-citus.enable_change_data_capture = 'on'`,
+-- Opsi jika grant ALL belum sesuai kebutuhan atau ingin dibuat lebih eksplisit
+GRANT SHOW TABLES, CREATE TABLE ON cdc_sink_oracle.* TO sink_user_oracle;
+GRANT SELECT, INSERT, UPDATE, DELETE ON cdc_sink_oracle.employees_sink TO sink_user_oracle;
+GRANT SELECT, INSERT, UPDATE, DELETE ON cdc_sink_oracle.* TO sink_user_oracle;
+
+SHOW GRANTS FOR sink_user_oracle;`,
       },
     ],
     notes: [
-      "Konfigurasi ini harus diterapkan konsisten di semua node Citus, termasuk coordinator dan seluruh worker.",
-      "Jika ingin lebih cepat, perubahan bisa langsung dilakukan di postgresql.conf daripada menjalankan ALTER SYSTEM satu per satu.",
-      "Perubahan wal_level dan citus.enable_change_data_capture baru berlaku setelah PostgreSQL restart, sehingga restart bersifat wajib.",
+      "Di halaman ini, ClickHouse tidak diperlakukan sebagai source CDC. Yang dibutuhkan client adalah kesiapan area sink untuk menerima data.",
+      "Jika client ingin pemisahan hak yang lebih ketat, grant dapat dipecah per tabel, bukan langsung per database.",
     ],
   },
 ];
 
 const preExecutionChecklist = [
-  "Konfirmasi database mana yang digunakan (source/sink) dan versi engine database-nya.",
-  "Siapkan akun admin/sysadmin bila ada langkah setup yang membutuhkan privilege tinggi.",
-  "Ganti placeholder seperti <nama_db>, nama schema, nama tabel, dan password sesuai environment client.",
-  "Pastikan perubahan dilakukan di environment yang benar (dev / staging / production).",
-  "Simpan hasil query grant dan screenshot/verifikasi sebagai bukti implementasi.",
+  "Konfirmasi dulu peran databasenya: apakah dipakai sebagai source, sink, atau keduanya, karena query yang dibutuhkan berbeda.",
+  "Siapkan akun admin/sysadmin untuk langkah prerequisite yang menyentuh parameter engine, logging, atau aktivasi fitur CDC.",
+  "Ganti seluruh placeholder nama database, schema, tabel, username, dan password mengikuti standar naming di environment client.",
+  "Pastikan query dijalankan pada instance dan container yang benar, terutama untuk Oracle CDB/PDB dan SQL Server database target.",
+  "Simpan hasil verifikasi seperti SHOW, SELECT status, atau SHOW GRANTS sebagai bukti bahwa implementasi sudah aktif.",
 ];
 
 const safetyTips = [
-  "Utamakan akun khusus Debezium/CDC, jangan memakai akun aplikasi utama.",
-  "Gunakan password kuat dan rotasi credential sesuai kebijakan keamanan client.",
-  "Berikan privilege minimum terlebih dahulu, lalu tambahkan hanya jika konektor memang memerlukan.",
-  "Lakukan uji koneksi dan snapshot pada data non-kritis sebelum aktivasi penuh di production.",
+  "Utamakan akun khusus CDC atau sink, jangan memakai akun aplikasi utama agar audit akses tetap jelas.",
+  "Jalankan prerequisite terlebih dahulu, baru lanjut ke grant source atau sink. Banyak kegagalan CDC terjadi karena urutannya terbalik.",
+  "Berikan privilege minimum yang benar-benar diperlukan, lalu tambah bertahap jika connector masih membutuhkan izin tambahan.",
+  "Lakukan pengujian di dev atau staging lebih dulu, terutama untuk perubahan yang memerlukan restart service database.",
 ];
 
 const cdcOperationalGuidance: CDCGuidanceItem[] = [
@@ -933,6 +1038,73 @@ curl -X POST 'http://<IP Kafka Connect>:<Port>/connectors/<connector_name>/resta
       "Jika ingin aman, biasakan cek config dan status connector lebih dulu sebelum melakukan delete, pause, atau restart.",
     ],
   },
+  {
+    id: "oracle-as-source-handling",
+    title: "9) Penanganan Oracle menjadi Source",
+    description:
+      "Saat Oracle dipakai sebagai source CDC, effort implementasinya biasanya lebih tinggi dibanding source lain. Penyebab utamanya bukan hanya soal koneksi connector, tetapi juga konsistensi nama kolom, perilaku identifier uppercase, dan penyesuaian tipe data saat data dikirim ke sink yang berbeda.",
+    bullets: [
+      "Secara umum, source Oracle lebih rumit karena perilaku default Oracle cenderung memakai uppercase pada nama object dan kolom. Ini berdampak langsung ke desain sink dan konfigurasi connector.",
+      "Jika sink adalah PostgreSQL, schema target biasanya perlu mengikuti uppercase dari Oracle agar metadata tetap sinkron. Pendekatan ini umumnya lebih aman daripada memaksa lowercase di tengah pipeline.",
+      "Jika sink adalah ClickHouse, perhatian tambahan dibutuhkan pada tipe data Oracle seperti NUMBER, karena maknanya tidak selalu setara langsung dengan integer biasa pada database lain.",
+      "Bila ingin mengubah hasil Oracle agar tidak uppercase, hal itu biasanya memerlukan SMT tambahan. Secara operasional ini justru menambah kompleksitas dan effort implementasi.",
+    ],
+    comparisonTable: {
+      leftTitle: "Skenario",
+      rightTitle: "Penanganan yang Disarankan",
+      rows: [
+        {
+          left: "Oracle -> PostgreSQL",
+          right: "Kolom target PostgreSQL mengikuti uppercase dari Oracle, lalu aktifkan quote identifier agar nama kolom tidak di-normalisasi ulang.",
+        },
+        {
+          left: "Oracle -> ClickHouse",
+          right: "Gunakan nama kolom uppercase yang konsisten dengan Oracle, lalu review mapping tipe data, terutama kolom NUMBER dan decimal handling mode.",
+        },
+        {
+          left: "Oracle -> Sink dengan lowercase",
+          right: "Bisa dilakukan, tetapi biasanya perlu SMT tambahan dan prosesnya lebih rumit dibanding mempertahankan uppercase bawaan Oracle.",
+        },
+      ],
+      note: [
+        "Prinsip utamanya adalah menjaga metadata source dan sink tetap konsisten. Mismatch kecil pada nama kolom saja bisa memicu error alter, upsert, atau schema evolution.",
+      ],
+    },
+    codeBlocks: [
+      {
+        title: "Contoh penyesuaian Oracle -> PostgreSQL",
+        language: "json",
+        content: `{
+  "quote.identifiers": "true",
+  "primary.key.fields": "EMPLOYEE_ID"
+}`,
+      },
+      {
+        title: "Contoh penyesuaian Oracle -> ClickHouse",
+        language: "json",
+        content: `{
+  "primary.key.fields": "EMPLOYEE_ID",
+  "decimal.handling.mode": "precise"
+}`,
+      },
+      {
+        title: "Catatan mapping decimal handling mode",
+        language: "text",
+        content: `Oracle NUMBER tidak selalu setara langsung dengan integer biasa.
+
+Panduan praktis:
+- decimal.handling.mode = precise  -> lebih aman jika target perlu menjaga nilai decimal secara presisi
+- decimal.handling.mode = double   -> umumnya dipetakan ke Float64 di ClickHouse
+
+Artinya, sebelum deploy connector Oracle -> ClickHouse, tipe kolom numerik perlu direview lebih dulu per tabel.`,
+      },
+    ],
+    references: [
+      "Untuk Oracle -> PostgreSQL, pendekatan yang paling aman biasanya mempertahankan uppercase dan mengaktifkan `quote.identifiers=true`.",
+      "Untuk Oracle -> ClickHouse, lakukan review khusus pada kolom NUMBER karena tidak selalu eksplisit seperti INT pada PostgreSQL atau MySQL.",
+      "Jika client meminta hasil akhir lowercase, jelaskan di awal bahwa ini biasanya membutuhkan SMT tambahan dan effort implementasi yang lebih tinggi.",
+    ],
+  },
 ];
 
 const dbVisualMap: Record<string, { short: string; className: string }> = {
@@ -958,7 +1130,7 @@ function DatabaseGlyph({ id }: { id: string }) {
   );
 }
 
-function QueryBlock({ title, sql, status }: CommandBlock) {
+function QueryBlock({ phase, title, sql, status }: CommandBlock) {
   const [isCopied, setIsCopied] = useState(false);
 
   const copyQuery = async () => {
@@ -979,10 +1151,28 @@ function QueryBlock({ title, sql, status }: CommandBlock) {
     }
   };
 
+  const phaseMeta = {
+    prerequisite: {
+      label: "Prerequisite",
+      className: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+    },
+    source: {
+      label: "Source",
+      className: "border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300",
+    },
+    sink: {
+      label: "Sink",
+      className: "border-cyan-500/40 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300",
+    },
+  }[phase];
+
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
+          <Badge variant="outline" className={phaseMeta.className}>
+            {phaseMeta.label}
+          </Badge>
           <p className="text-sm font-semibold text-foreground">{title}</p>
           <Badge
             variant="outline"
@@ -1016,7 +1206,7 @@ const Documentation = () => {
     visibleSections.length > 0 && visibleSections.every((section) => openSections.includes(section.id));
 
   const handleCopyAll = async (section: DocSection) => {
-    const mergedQueries = section.blocks.map((block) => `-- ${block.title}\n${block.sql}`).join("\n\n");
+    const mergedQueries = section.blocks.map((block) => `-- ${block.phase.toUpperCase()} | ${block.title}\n${block.sql}`).join("\n\n");
 
     try {
       await navigator.clipboard.writeText(mergedQueries);
@@ -1111,7 +1301,7 @@ const Documentation = () => {
             </CardHeader>
             <CardContent>
               <CardDescription className="text-sm leading-6 text-muted-foreground">
-                PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, dan ClickHouse.
+                PostgreSQL, Citus, MySQL, MariaDB, SQL Server, Oracle, dan ClickHouse.
               </CardDescription>
             </CardContent>
           </Card>
@@ -1125,37 +1315,57 @@ const Documentation = () => {
             </CardHeader>
             <CardContent>
               <CardDescription className="text-sm leading-6 text-muted-foreground">
-                Pilih database terkait, ikuti urutan langkah, lalu jalankan query sesuai environment yang digunakan.
+                Mulai dari prerequisite, lanjut ke query source atau sink sesuai peran database di environment client.
               </CardDescription>
             </CardContent>
           </Card>
         </section>
 
         <section className="space-y-4 rounded-2xl border border-border/70 bg-card p-4 shadow-sm sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div className="space-y-1">
               <h3 className="text-base font-semibold text-foreground">Navigasi cepat dokumentasi</h3>
-              <p className="text-sm text-muted-foreground">Pilih database untuk fokus membaca atau tampilkan semua section.</p>
+              <p className="text-sm text-muted-foreground">
+                Pilih database untuk fokus membaca, lalu ikuti urutan query dari prerequisite ke source atau sink.
+              </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
-                Required
-              </Badge>
-              <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">
-                Optional
-              </Badge>
-              <Button type="button" size="sm" variant="outline" onClick={toggleVisibleSections}>
-                <span className={`inline-block transition-transform ${allVisibleExpanded ? "rotate-180" : "rotate-0"}`}>𝐕</span>
+            <div className="flex flex-col gap-3 lg:items-end">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+                  Required
+                </Badge>
+                <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300">
+                  Optional
+                </Badge>
+                <Badge variant="outline" className="border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300">
+                  Prerequisite
+                </Badge>
+                <Badge variant="outline" className="border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300">
+                  Source
+                </Badge>
+                <Badge variant="outline" className="border-cyan-500/40 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300">
+                  Sink
+                </Badge>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant={allVisibleExpanded ? "secondary" : "outline"}
+                className="h-9 rounded-full px-4"
+                onClick={toggleVisibleSections}
+              >
+                <ChevronDown className={`h-4 w-4 transition-transform ${allVisibleExpanded ? "rotate-180" : "rotate-0"}`} />
                 {allVisibleExpanded ? "Collapse visible" : "Expand visible"}
               </Button>
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 rounded-xl border border-border/60 bg-background/50 p-2">
             <Button
               type="button"
               size="sm"
               variant={activeFilter === "all" ? "default" : "outline"}
+              className="rounded-lg"
               onClick={() => handleFilterChange("all")}
             >
               Semua database
@@ -1166,6 +1376,7 @@ const Documentation = () => {
                 type="button"
                 size="sm"
                 variant={activeFilter === section.id ? "default" : "outline"}
+                className="rounded-lg"
                 onClick={() => handleFilterChange(section.id)}
               >
                 <DatabaseGlyph id={section.id} />
@@ -1264,7 +1475,13 @@ const Documentation = () => {
 
                   <div className="space-y-5">
                     {section.blocks.map((block) => (
-                      <QueryBlock key={`${section.id}-${block.title}`} title={block.title} sql={block.sql} status={block.status} />
+                      <QueryBlock
+                        key={`${section.id}-${block.title}`}
+                        phase={block.phase}
+                        title={block.title}
+                        sql={block.sql}
+                        status={block.status}
+                      />
                     ))}
                   </div>
 

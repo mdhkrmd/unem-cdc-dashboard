@@ -1,13 +1,13 @@
 {
-    "name": "oracle-sink-connector",
+    "name": "oracle-sink",
     "config": {
         "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
         "tasks.max": "1",
-        "topics": "dbz.mariadb_cdc.orders",
-        "connection.url": "jdbc:oracle:thin:@//76.13.198.32:1521/XEPDB1",
+        "topics": "maria.cdc_source.employees",
+        "connection.url": "jdbc:oracle:thin:@//76.13.192.106:1521/XEPDB1",
         "connection.driver": "oracle.jdbc.OracleDriver",
-        "connection.username": "ORACLECDC",
-        "connection.password": "YourPassword123",
+        "connection.username": "sink_maria",
+        "connection.password": "password",
         "hibernate.dialect": "org.hibernate.dialect.OracleDialect",
         "openlineage.integration.enabled": "true",
         "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
@@ -21,7 +21,7 @@
         "primary.key.mode": "record_key",
         "primary.key.fields": "id",
         "schema.evolution": "basic",
-        "table.name.format": "ORACLECDC.ORDERS",
+        "table.name.format": "SINK_MARIA.EMPLOYEES",
         "batch.size": "3000"
     }
 }

@@ -1,13 +1,46 @@
 [
   {
-    "id": "3bb73e182c7e4c6686330a134f015921",
-    "name": "mirror-source-a-to-sink-b",
+    "id": "1f31465b33df4c0c9346a227829dc909",
+    "name": "oracle-source-connector",
     "deploymentMode": "managed_connect",
-    "connectUrl": "http://76.13.198.32:18083",
-    "bootstrapServers": "kafka-sink:29093",
-    "description": "Sink Kafka managed via http://76.13.198.32:18083",
+    "connectUrl": "http://76.13.192.106:18083",
+    "bootstrapServers": "76.13.192.106:29092",
+    "description": "Sink Kafka managed via http://76.13.192.106:18083",
     "isActive": true,
-    "createdAt": "2026-03-09T03:37:18.196999+00:00",
-    "updatedAt": "2026-04-09T02:08:51.809009+00:00"
+    "createdAt": "2026-04-14T04:06:51.862045+00:00",
+    "updatedAt": "2026-04-21T01:53:13.043309+00:00"
+  },
+  {
+    "id": "743c80bd500e43008056fe82f39fea3c",
+    "name": "citus-flat",
+    "deploymentMode": "managed_connect",
+    "connectUrl": "http://76.13.192.106:18083",
+    "bootstrapServers": "76.13.192.106:29092",
+    "description": "Sink Kafka managed via http://76.13.192.106:18083",
+    "isActive": true,
+    "createdAt": "2026-04-17T02:43:11.378573+00:00",
+    "updatedAt": "2026-04-21T01:53:13.043320+00:00"
+  },
+  {
+    "id": "8fb2da6625dc4257be77d52f1c08e57a",
+    "name": "flat-maria",
+    "deploymentMode": "managed_connect",
+    "connectUrl": "http://76.13.192.106:18083",
+    "bootstrapServers": "76.13.192.106:29092",
+    "description": "Sink Kafka managed via http://76.13.192.106:18083",
+    "isActive": true,
+    "createdAt": "2026-04-17T05:49:42.986808+00:00",
+    "updatedAt": "2026-04-21T01:53:13.043324+00:00"
+  },
+  {
+    "id": "5d55372488fd4b3a8a83dbd89eda7e4c",
+    "name": "maria-mirror",
+    "deploymentMode": "managed_connect",
+    "connectUrl": "http://76.13.192.106:18083",
+    "bootstrapServers": "76.13.192.106:29092",
+    "description": "Sink Kafka managed via http://76.13.192.106:18083",
+    "isActive": true,
+    "createdAt": "2026-04-17T07:36:50.402852+00:00",
+    "updatedAt": "2026-04-21T01:53:13.043326+00:00"
   }
 ]

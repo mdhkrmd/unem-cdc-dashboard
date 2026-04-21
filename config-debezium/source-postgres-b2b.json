@@ -1,0 +1,33 @@
+{
+  "name": "postgres-source-connector-b2b-localhost",
+  "config": {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "database.hostname": "172.16.2.10",
+    "database.port": "5432",
+    "database.user": "admin",
+    "database.password": "B2BDaTA231#",
+    "database.dbname": "postgres",
+    "topic.prefix": "b2b",
+    "schema.include.list": "b2b_tsel",
+    "table.include.list": "b2b_tsel.activity_log",
+    "snapshot.mode": "initial",
+    "snapshot.include.collection.list": "b2b_tsel.activity_log",
+    "openlineage.integration.enabled": "true",
+    "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
+    "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
+    "openlineage.integration.job.description": "PostgreSQL CDC source connector",
+    "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
+    "openlineage.integration.job.owners": "Data Platform=maintainer",
+    "transforms": "openlineage",
+    "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
+    "slot.name": "b2b_slot",
+    "plugin.name": "pgoutput",
+    "publication.name": "b2b_publication",
+    "publication.autocreate.mode": "filtered",
+    "schema.history.internal.kafka.bootstrap.servers": "kafka:9093",
+    "schema.history.internal.kafka.topic": "schema-changes.activity_log",
+    "tombstones.on.delete": "false",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": "true"
+  }
+}

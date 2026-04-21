@@ -11,7 +11,7 @@ const dbMeta = {
 
 const normalizeDbType = (value: DatabaseTypeInput) => {
   const normalized = value.toLowerCase();
-  if (normalized.includes("postgres")) return "postgresql";
+  if (normalized.includes("postgres") || normalized.includes("citus")) return "postgresql";
   if (normalized.includes("mariadb")) return "mariadb";
   if (normalized.includes("mysql")) return "mysql";
   if (normalized.includes("mssql") || normalized.includes("sql server") || normalized.includes("sqlserver")) {

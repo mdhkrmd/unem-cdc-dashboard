@@ -49,6 +49,11 @@ import {
 } from "@/components/ui/select";
 import { ConfigurationForm } from "./ConfigurationForm";
 import { KafkaSinkConfigurationForm } from "./KafkaSinkConfigurationForm";
+import {
+  isOracleClickHouseSinkConfig,
+  isOracleClickHouseSourceConfig,
+  OracleClickHouseConfigurationForm,
+} from "./OracleClickHouseConfigurationForm";
 import { DatabaseTypeLabel } from "./DatabaseTypeIcon";
 import { type Connector } from "@/lib/mock-data";
 import { apiUrl } from "@/lib/api";
@@ -58,6 +63,38 @@ const KAFKA_CONNECT_HOST_PORTS_STORAGE_KEY = "kafka-connect-host-ports";
 const OLD_KAFKA_CONNECT_IP = "76.13.21.134";
 const DEFAULT_KAFKA_CONNECT_HOST_PORT =
   import.meta.env.VITE_DEFAULT_KAFKA_CONNECT_HOST_PORT || "localhost:18083";
+
+const detectSourceVariant = (values?: Record<string, string>): "default" | "flat" => {
+  const transforms = (values?.transforms || "").toLowerCase();
+  const flattenType = (values?.["transforms.flatten.type"] || "").toLowerCase();
+  const connectorName = (values?.name || "").toLowerCase();
+  const topicPrefix = (values?.["topic.prefix"] || "").toLowerCase();
+
+  if (
+    transforms.split(",").map((item) => item.trim()).includes("flatten") ||
+    flattenType.includes("flatten") ||
+    connectorName.endsWith("-flat") ||
+    topicPrefix.endsWith("flat")
+  ) {
+    return "flat";
+  }
+
+  return "default";
+};
+
+const mapConnectorDbType = (value: string): "postgres" | "mysql" | "mssql" | "mariadb" | "oracle" | "clickhouse" => {
+  const normalized = value.toLowerCase();
+
+  if (normalized.includes("postgres") || normalized.includes("citus")) return "postgres";
+  if (normalized.includes("mariadb")) return "mariadb";
+  if (normalized.includes("mysql")) return "mysql";
+  if (normalized.includes("mssql") || normalized.includes("sql server") || normalized.includes("sqlserver")) {
+    return "mssql";
+  }
+  if (normalized.includes("oracle")) return "oracle";
+  if (normalized.includes("clickhouse")) return "clickhouse";
+  return "postgres";
+};
 
 interface SinkTargetRuntime {
   id: string;
@@ -151,6 +188,8 @@ export function ConnectorList() {
   const [manualCopyMode, setManualCopyMode] = useState(false);
   const [isSecureContext, setIsSecureContext] = useState(true);
   const [actionLoadingKey, setActionLoadingKey] = useState<string | null>(null);
+  const [addSourceTemplate, setAddSourceTemplate] = useState<"generic" | "oracle-clickhouse">("generic");
+  const [addSinkTemplate, setAddSinkTemplate] = useState<"generic" | "oracle-clickhouse">("generic");
   const manualCopyRef = useRef<HTMLTextAreaElement | null>(null);
   const rapidRefreshRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -252,8 +291,24 @@ export function ConnectorList() {
         ];
       });
 
+      const deduplicatedRows = Array.from(
+        rows
+          .reduce((map, row) => {
+            const dedupeKey = `${row.connectHostPort || "unconfigured"}::${row.name}`;
+            const existing = map.get(dedupeKey);
+
+            // Prefer real connector rows over virtual rows if the same connector appears twice.
+            if (!existing || (!!existing.isVirtual && !row.isVirtual)) {
+              map.set(dedupeKey, row);
+            }
+
+            return map;
+          }, new Map<string, KafkaConnectorRow>())
+          .values()
+      );
+
       setKafkaConnectors(
-        rows.sort((a, b) => {
+        deduplicatedRows.sort((a, b) => {
           const hostA = a.connectHostPort || "";
           const hostB = b.connectHostPort || "";
           if (hostA !== hostB) return hostA.localeCompare(hostB);
@@ -322,6 +377,41 @@ export function ConnectorList() {
     );
   }, [kafkaConnectors, kafkaEndpointFilter]);
 
+  const editVariant = useMemo(
+    () =>
+      editTarget?.connector.type === "source"
+        ? detectSourceVariant({
+            name: editTarget.connector.name,
+            ...(editConfig || {}),
+          })
+        : "default",
+    [editConfig, editTarget]
+  );
+  const isEditOracleClickHouseSource = useMemo(
+    () =>
+      !!(
+        editTarget &&
+        editTarget.connector.type === "source" &&
+        isOracleClickHouseSourceConfig({
+          name: editTarget.connector.name,
+          ...(editConfig || {}),
+        })
+      ),
+    [editConfig, editTarget]
+  );
+  const isEditOracleClickHouseSink = useMemo(
+    () =>
+      !!(
+        editTarget &&
+        editTarget.connector.type === "sink" &&
+        isOracleClickHouseSinkConfig({
+          name: editTarget.connector.name,
+          ...(editConfig || {}),
+        })
+      ),
+    [editConfig, editTarget]
+  );
+
   const resetConnectorFilters = () => {
     setConnectorStatusFilter("all");
     setConnectorDbTypeFilter("all");
@@ -381,11 +471,11 @@ export function ConnectorList() {
   const statusVariant = (status: string) => {
     switch (status) {
       case "running":
-        return "default" as const;
+        return "outline" as const;
       case "paused":
-        return "secondary" as const;
+        return "outline" as const;
       case "failed":
-        return "destructive" as const;
+        return "outline" as const;
       case "unknown":
       case "connect_not_configured":
       case "not_found":
@@ -395,6 +485,30 @@ export function ConnectorList() {
         return "outline" as const;
     }
   };
+
+  const statusClassName = (status: string) => {
+    switch (status) {
+      case "running":
+        return "border-[#16A34A] bg-[#16A34A] text-white hover:bg-[#16A34A]";
+      case "paused":
+        return "border-[#FACC15] bg-[#FACC15] text-[#713F12] hover:bg-[#FACC15]";
+      case "failed":
+        return "border-[#C44545] bg-[#C44545] text-white hover:bg-[#C44545]";
+      case "unknown":
+      case "connect_not_configured":
+      case "not_found":
+      case "not_managed":
+        return "border-border bg-background text-muted-foreground hover:bg-background";
+      default:
+        return "border-border bg-background text-muted-foreground hover:bg-background";
+    }
+  };
+
+  const actionButtonClassName =
+    "h-8 w-8 text-muted-foreground hover:bg-primary/10 hover:text-primary disabled:hover:bg-transparent disabled:hover:text-muted-foreground";
+
+  const deleteActionButtonClassName =
+    "h-8 w-8 text-[#C44545] hover:bg-[#C44545]/10 hover:text-[#C44545] disabled:hover:bg-transparent disabled:hover:text-[#C44545]";
 
   const isRegistryManagedKafkaRow = (connector: KafkaConnectorRow) =>
     connector.dbType === "Kafka" && !!connector.sinkTargetId;
@@ -705,14 +819,23 @@ export function ConnectorList() {
             Daftar connector CDC yang terdaftar
           </p>
         </div>
-        <Dialog open={isAddConnectorOpen} onOpenChange={setIsAddConnectorOpen}>
+        <Dialog
+          open={isAddConnectorOpen}
+          onOpenChange={(open) => {
+            setIsAddConnectorOpen(open);
+            if (!open) {
+              setAddSourceTemplate("generic");
+              setAddSinkTemplate("generic");
+            }
+          }}
+        >
           <DialogTrigger asChild>
             <Button size="sm">
               <Plus className="mr-2 h-4 w-4" />
               Add Connector
             </Button>
           </DialogTrigger>
-            <DialogContent className="max-w-4xl">
+            <DialogContent className="max-w-5xl">
               <DialogHeader>
                 <DialogTitle>Add New Connector</DialogTitle>
               </DialogHeader>
@@ -735,6 +858,25 @@ export function ConnectorList() {
               <TabsContent value="source">
                 <ConfigurationForm
                   side="source"
+                  specialTemplate={addSourceTemplate}
+                  onSpecialTemplateChange={setAddSourceTemplate}
+                  specialTemplateConfig={{
+                    enabledDbType: "oracle",
+                    title: "Template Source",
+                    description: "Pilih form generik atau template khusus Oracle ke ClickHouse.",
+                    genericLabel: "Generic Source",
+                    specialLabel: "Oracle -> ClickHouse Source",
+                  }}
+                  embeddedSpecialForm={
+                    <OracleClickHouseConfigurationForm
+                      side="source"
+                      embedded
+                      onSuccess={() => {
+                        fetchConnectors();
+                        setIsAddConnectorOpen(false);
+                      }}
+                    />
+                  }
                   onSuccess={() => {
                     fetchConnectors();
                     setIsAddConnectorOpen(false);
@@ -744,6 +886,25 @@ export function ConnectorList() {
               <TabsContent value="sink">
                 <ConfigurationForm
                   side="sink"
+                  specialTemplate={addSinkTemplate}
+                  onSpecialTemplateChange={setAddSinkTemplate}
+                  specialTemplateConfig={{
+                    enabledDbType: "clickhouse",
+                    title: "Template Sink",
+                    description: "Pilih form generik atau template khusus ClickHouse dari Oracle.",
+                    genericLabel: "Generic Sink",
+                    specialLabel: "ClickHouse <- Oracle Sink",
+                  }}
+                  embeddedSpecialForm={
+                    <OracleClickHouseConfigurationForm
+                      side="sink"
+                      embedded
+                      onSuccess={() => {
+                        fetchConnectors();
+                        setIsAddConnectorOpen(false);
+                      }}
+                    />
+                  }
                   onSuccess={() => {
                     fetchConnectors();
                     setIsAddConnectorOpen(false);
@@ -755,9 +916,19 @@ export function ConnectorList() {
         </Dialog>
 
         <Dialog open={!!editTarget} onOpenChange={(open) => !open && setEditTarget(null)}>
-          <DialogContent className="max-w-2xl">
+          <DialogContent className="max-w-4xl">
             <DialogHeader>
-              <DialogTitle>Edit Connector</DialogTitle>
+              <DialogTitle>
+                {isEditOracleClickHouseSource
+                  ? "Edit Source Oracle -> ClickHouse"
+                  : isEditOracleClickHouseSink
+                    ? "Edit Sink ClickHouse <- Oracle"
+                    : editTarget?.connector.type === "source"
+                  ? editVariant === "flat"
+                    ? "Edit Source Flat Configuration"
+                    : "Edit Source Configuration"
+                  : "Edit Sink Configuration"}
+              </DialogTitle>
             </DialogHeader>
 
             {isEditLoading || !editConfig || !editTarget ? (
@@ -771,12 +942,22 @@ export function ConnectorList() {
                   initialValues={{ name: editTarget.connector.name, ...editConfig }}
                   onSuccess={handleEditSuccess}
                 />
+              ) : isEditOracleClickHouseSource || isEditOracleClickHouseSink ? (
+                <OracleClickHouseConfigurationForm
+                  mode="edit"
+                  side={isEditOracleClickHouseSource ? "source" : "sink"}
+                  connectorName={editTarget.connector.name}
+                  initialValues={{ name: editTarget.connector.name, ...editConfig }}
+                  onSuccess={handleEditSuccess}
+                />
               ) : (
                 <ConfigurationForm
                   mode="edit"
                   side={editTarget.connector.type === "sink" ? "sink" : "source"}
+                  variant={editVariant}
                   connectorName={editTarget.connector.name}
                   initialValues={{ name: editTarget.connector.name, ...editConfig }}
+                  preferredDbType={mapConnectorDbType(editTarget.connector.dbType)}
                   onSuccess={handleEditSuccess}
                 />
               )
@@ -941,7 +1122,7 @@ export function ConnectorList() {
                 <TableCell>
                   <Badge
                     variant={statusVariant(connector.status)}
-                    className="gap-1 capitalize"
+                    className={`gap-1 capitalize ${statusClassName(connector.status)}`}
                     role="button"
                     tabIndex={0}
                     onClick={() => handleOpenStatus(connector.name)}
@@ -964,7 +1145,7 @@ export function ConnectorList() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-8 w-8"
+                            className={actionButtonClassName}
                             aria-label="Pause connector"
                             disabled={
                               actionLoadingKey === `${connector.name}:pause` ||
@@ -989,7 +1170,7 @@ export function ConnectorList() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-8 w-8"
+                            className={actionButtonClassName}
                             aria-label="Resume connector"
                             disabled={
                               actionLoadingKey === `${connector.name}:resume` ||
@@ -1014,7 +1195,7 @@ export function ConnectorList() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-8 w-8"
+                            className={actionButtonClassName}
                             aria-label="Restart connector"
                             disabled={actionLoadingKey === `${connector.name}:restart`}
                             onClick={() => handleOpenControlConfirm(connector, "restart")}
@@ -1030,7 +1211,7 @@ export function ConnectorList() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8"
+                          className={actionButtonClassName}
                           aria-label="Edit connector"
                           onClick={() => handleOpenEdit(connector)}
                         >
@@ -1044,7 +1225,7 @@ export function ConnectorList() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 text-destructive hover:text-destructive"
+                          className={deleteActionButtonClassName}
                           aria-label="Delete connector"
                           onClick={() => setDeleteTarget({ name: connector.name })}
                         >
@@ -1163,7 +1344,7 @@ export function ConnectorList() {
                   <TableCell>
                     <Badge
                       variant={statusVariant(connector.status)}
-                      className="gap-1 capitalize"
+                      className={`gap-1 capitalize ${statusClassName(connector.status)}`}
                       role="button"
                       tabIndex={0}
                       onClick={() => handleOpenStatus(connector.name, rowConnectHostPort)}
@@ -1186,7 +1367,7 @@ export function ConnectorList() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8"
+                              className={actionButtonClassName}
                               aria-label="Pause connector"
                               disabled={
                                 connector.isVirtual ||
@@ -1214,7 +1395,7 @@ export function ConnectorList() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8"
+                              className={actionButtonClassName}
                               aria-label="Resume connector"
                               disabled={
                                 connector.isVirtual ||
@@ -1242,7 +1423,7 @@ export function ConnectorList() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8"
+                              className={actionButtonClassName}
                               aria-label="Restart connector"
                               disabled={connector.isVirtual || actionLoadingKey === `${connector.name}:restart`}
                               onClick={() =>
@@ -1260,7 +1441,7 @@ export function ConnectorList() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-8 w-8"
+                            className={actionButtonClassName}
                             aria-label="Edit connector"
                             disabled={connector.isVirtual}
                             onClick={() => handleOpenEdit(connector, rowConnectHostPort)}
@@ -1275,7 +1456,7 @@ export function ConnectorList() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-8 w-8 text-destructive hover:text-destructive"
+                            className={deleteActionButtonClassName}
                             aria-label="Delete connector"
                             disabled={connector.isVirtual}
                             onClick={() =>

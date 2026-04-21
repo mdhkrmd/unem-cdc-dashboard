@@ -1,15 +1,15 @@
 {
-  "name": "mysql-source-connector",
+  "name": "mysql-source",
   "config": {
     "connector.class": "io.debezium.connector.mysql.MySqlConnector",
     "tasks.max": "1",
-    "database.hostname": "76.13.198.32",
-    "database.port": "3306",
-    "database.user": "dbuser",
-    "database.password": "dbpassword",
-    "topic.prefix": "dbz",
-    "database.include.list": "cdc_source",
-    "table.include.list": "cdc_source.orders",
+    "database.hostname": "76.13.192.106",
+    "database.port": "3310",
+    "database.user": "cdc_user",
+    "database.password": "cdc_password",
+    "topic.prefix": "mysql",
+    "database.include.list": "inventory",
+    "table.include.list": "inventory.employees",
     "snapshot.mode": "initial",
     "openlineage.integration.enabled": "true",
     "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
@@ -20,7 +20,7 @@
     "transforms": "openlineage",
     "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
     "schema.history.internal.kafka.bootstrap.servers": "kafka:9093",
-    "schema.history.internal.kafka.topic": "schema-changes.cdc_source",
-    "database.server.id": "184054"
+    "schema.history.internal.kafka.topic": "schema-changes.inventory",
+    "database.server.id": "184060"
   }
 }

@@ -1,17 +1,17 @@
 {
-    "name": "oracle-source-connector",
+    "name": "oracle-source",
     "config": {
         "connector.class": "io.debezium.connector.oracle.OracleConnector",
         "tasks.max": "1",
-        "database.hostname": "76.13.198.32",
+        "database.hostname": "76.13.192.106",
         "database.port": "1521",
         "database.user": "C##DBZ",
         "database.password": "StrongPass123",
         "database.dbname": "XE",
         "database.pdb.name": "XEPDB1",
-        "topic.prefix": "orc",
-        "schema.include.list": "ORACLECDC",
-        "table.include.list": "ORACLECDC.ORDERS",
+        "topic.prefix": "oracle",
+        "schema.include.list": "SOURCE_CDC",
+        "table.include.list": "SOURCE_CDC.EMPLOYEES",
         "snapshot.mode": "initial",
         "openlineage.integration.enabled": "true",
         "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
@@ -22,7 +22,7 @@
         "transforms": "openlineage",
         "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
         "schema.history.internal.kafka.bootstrap.servers": "kafka:9093",
-        "schema.history.internal.kafka.topic": "schema-changes.oraclecdc",
-        "decimal.handling.mode": "double"
+        "schema.history.internal.kafka.topic": "schema-changes.employees",
+        "decimal.handling.mode": "precise"
     }
 }

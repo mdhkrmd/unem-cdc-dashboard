@@ -3,10 +3,10 @@
   "config": {
     "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
     "tasks.max": "1",
-    "topics": "dbz.cdc_source.orders",
-    "connection.url": "jdbc:postgresql://76.13.198.32:5433/test_cdc_sink",
-    "connection.username": "postgres",
-    "connection.password": "postgres",
+    "topics": "citus.public.employees",
+    "connection.url": "jdbc:postgresql://76.13.192.106:5433/sink_citus",
+    "connection.username": "sink_citus",
+    "connection.password": "password",
     "openlineage.integration.enabled": "true",
     "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
     "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
@@ -19,7 +19,8 @@
     "primary.key.mode": "record_key",
     "primary.key.fields": "id",
     "schema.evolution": "basic",
-    "table.name.format": "orders_add_column",
+    "table.name.format": "employees_sink",
+    "quote.identifiers": "true",
     "batch.size": "3000"
   }
 }

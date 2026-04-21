@@ -1,5 +1,5 @@
 {
-  "name": "mirror-source-a-to-sink-b",
+  "name": "mirror-source-connector",
   "config": {
     "connector.class": "org.apache.kafka.connect.mirror.MirrorSourceConnector",
     "tasks.max": "1",

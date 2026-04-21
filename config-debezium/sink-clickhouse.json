@@ -1,17 +1,17 @@
 {
-    "name": "clickhouse-sink-connector-b2b",
+    "name": "clickhouse-sink",
     "config": {
         "connector.class": "com.clickhouse.kafka.connect.ClickHouseSinkConnector",
         "tasks.max": "1",
-        "topics": "b2b.b2b_tsel.activity_log",
-        "topic2TableMap": "b2b.b2b_tsel.activity_log=new_cdc_activity_log",
-        "clickhouse.table.name.format": "new_cdc_activity_log",
-        "hostname": "172.16.2.16",
+        "topics": "maria.cdc_source.employees",
+        "topic2TableMap": "maria.cdc_source.employees=employees_sink",
+        "clickhouse.table.name.format": "employees_sink",
+        "hostname": "76.13.192.106",
         "port": "8123",
         "ssl": "false",
-        "database": "clickhouse_cdc",
-        "username": "cdc_user",
-        "password": "strong_password",
+        "database": "cdc_sink_maria",
+        "username": "sink_user_maria",
+        "password": "password_sink",
         "openlineage.integration.enabled": "true",
         "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
         "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
@@ -36,7 +36,7 @@
         "transforms.unwrap.add.fields.prefix": "",
         "transforms.rename.type": "org.apache.kafka.connect.transforms.ReplaceField$Value",
         "transforms.rename.renames": "op:action_code",
-        "transforms.rename.blacklist": "__deleted",
+        "transforms.rename.exclude": "__deleted",
         "clickhouseSettings": "async_insert=0,wait_for_async_insert=0"
     }
 }

@@ -1,0 +1,23 @@
+{
+  "name": "clickhouse-source-polling-connector",
+  "config": {
+    "connector.class": "io.confluent.connect.jdbc.JdbcSourceConnector",
+    "tasks.max": "1",
+    "connection.url": "jdbc:clickhouse://76.13.192.106:8123/clickhouse_cdc?ssl=false",
+    "connection.user": "cdc_user",
+    "connection.password": "strong_password",
+    "mode": "timestamp+incrementing",
+    "timestamp.column.name": "updated_at",
+    "incrementing.column.name": "version",
+    "table.whitelist": "orders_source",
+    "topic.prefix": "clickhouse-src.",
+    "timestamp.delay.interval.ms": "5000",
+    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "key.converter.schemas.enable": "true",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": "true",
+    "transforms": "createKey",
+    "transforms.createKey.type": "org.apache.kafka.connect.transforms.ValueToKey",
+    "transforms.createKey.fields": "id"
+  }
+}

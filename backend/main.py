@@ -124,6 +124,51 @@ def _normalize_connector_runtime_status(status_data: Dict[str, Any]) -> str:
     return state
 
 
+def _infer_connector_db_type(name: str, connector_class: str, connector_config: Dict[str, Any]) -> str:
+    lower_name = name.lower()
+    lower_class = connector_class.lower()
+    connection_url = str(connector_config.get("connection.url") or "").lower()
+    connection_driver = str(connector_config.get("connection.driver") or "").lower()
+    hibernate_dialect = str(connector_config.get("hibernate.dialect") or "").lower()
+    job_description = str(
+        connector_config.get("openlineage.integration.job.description") or ""
+    ).lower()
+    database_include_list = str(connector_config.get("database.include.list") or "").lower()
+
+    search_space = " ".join(
+        [
+            lower_name,
+            lower_class,
+            connection_url,
+            connection_driver,
+            hibernate_dialect,
+            job_description,
+            database_include_list,
+        ]
+    )
+
+    if "mirror" in lower_class:
+        return "Kafka"
+    if "mariadb" in search_space:
+        return "MariaDB"
+    if "citus" in search_space:
+        return "PostgreSQL"
+    if "postgres" in search_space or "postgresql" in search_space:
+        return "PostgreSQL"
+    if "mysql" in search_space:
+        return "MySQL"
+    if "mssql" in search_space or "sqlserver" in search_space or "sql server" in search_space:
+        return "SQL Server"
+    if "oracle" in search_space:
+        return "Oracle"
+    if "clickhouse" in search_space:
+        return "ClickHouse"
+    if "mongo" in search_space:
+        return "MongoDB"
+
+    return "Unknown"
+
+
 def _fetch_sink_target_runtime(sink_target: Dict[str, Any]) -> Dict[str, Any]:
     deployment_mode = sink_target.get("deploymentMode") or "managed_connect"
     connect_url = sink_target.get("connectUrl")
@@ -354,26 +399,7 @@ def get_connectors(connect_url: Optional[str] = None):
                         or "-"
                     )
 
-                # Infer DB type from name (simple heuristic)
-                db_type = "Unknown"
-                lower_name = name.lower()
-                lower_class = connector_class.lower()
-                if "mirror" in lower_class:
-                    db_type = "Kafka"
-                elif "postgres" in lower_name:
-                    db_type = "PostgreSQL"
-                elif "mariadb" in lower_name:
-                    db_type = "MariaDB"
-                elif "mysql" in lower_name:
-                    db_type = "MySQL"
-                elif "mssql" in lower_name or "sqlserver" in lower_name:
-                    db_type = "SQL Server"
-                elif "oracle" in lower_name:
-                    db_type = "Oracle"
-                elif "clickhouse" in lower_name:
-                    db_type = "ClickHouse"
-                elif "mongo" in lower_name:
-                    db_type = "MongoDB"
+                db_type = _infer_connector_db_type(name, connector_class, connector_config)
 
                 # Normalize state
                 state = "failed"
