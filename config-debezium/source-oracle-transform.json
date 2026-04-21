@@ -7,7 +7,6 @@
     "connection.url": "jdbc:postgresql://76.13.192.106:5433/b2b_dest?currentSchema=sink_oracle",
     "connection.username": "sink_user_oracle",
     "connection.password": "SinkPass123!",
-
     "insert.mode": "upsert",
     "delete.enabled": "true",
     "primary.key.mode": "record_key",
@@ -15,22 +14,10 @@
     "schema.evolution": "basic",
     "table.name.format": "employee",
     "batch.size": "3000",
-
-    "transforms": "unwrap,lowercase,openlineage",
-
+    "transforms": "unwrap,lowercase",
     "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
     "transforms.unwrap.drop.tombstones": "false",
-
     "transforms.lowercase.type": "org.apache.kafka.connect.transforms.ReplaceField$Value",
-    "transforms.lowercase.renames": "EMPLOYEE_ID:employee_id,FIRST_NAME:first_name,LAST_NAME:last_name,EMAIL:email,HIRE_DATE:hire_date,SALARY:salary,DEPARTMENT_ID:department_id",
-
-    "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
-    "openlineage.integration.enabled": "true",
-    "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
-    "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
-    "openlineage.integration.job.description": "PostgreSQL JDBC sink connector",
-    "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
-    "openlineage.integration.job.owners": "Data Platform=maintainer",
-    "openlineage.integration.dataset.kafka.bootstrap.servers": "kafka:9093"
+    "transforms.lowercase.renames": "EMPLOYEE_ID:employee_id,FIRST_NAME:first_name,LAST_NAME:last_name,EMAIL:email,HIRE_DATE:hire_date,SALARY:salary,DEPARTMENT_ID:department_id"
   }
 }

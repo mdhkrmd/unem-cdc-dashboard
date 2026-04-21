@@ -18,12 +18,8 @@ Lanjut ke tahap berikutnya setelah kedua image berhasil di-push.
 
 ```sh
 kubectl apply -f "00-namespace.yaml"
-kubectl apply -f "01-openlineage-configmap.yaml"
 kubectl apply -f "02-kafka.yaml"
 kubectl apply -f "03-kconnect.yaml"
-kubectl apply -f "04-marquez-db.yaml"
-kubectl apply -f "05-marquez-api.yaml"
-kubectl apply -f "06-marquez-web.yaml"
 kubectl apply -f "07-schema-registry.yaml"
 kubectl apply -f "08-kafka-ui.yaml"
 kubectl apply -f "09-ingress-public.yaml"
@@ -66,5 +62,4 @@ kubectl get ingress -n indonesian-greeting-bot
 > Catatan: IP publik bisa berubah sewaktu-waktu.
 
 - Web: http://indogreet-web.76.13.198.32.nip.io
-- Marquez: http://marquez-web.76.13.198.32.nip.io
 - Kafka UI: http://kafka-ui.76.13.198.32.nip.io

@@ -563,87 +563,47 @@ EXEC sys.sp_cdc_start_job @job_type = 'capture';`,
       {
         title: "cdc-engine-lineage/Dockerfile",
         language: "dockerfile",
-        content: `# ARG DEBEZIUM_VERSION=3.2.1
-
-# FROM quay.io/debezium/connect:\${DEBEZIUM_VERSION}
-
-# # Install PostgreSQL JDBC Driver
-# USER root
-# RUN cd /kafka/connect && \
-#     mkdir -p jdbc-sink && \
-#     cd jdbc-sink && \
-#     curl -o postgresql.jar https://jdbc.postgresql.org/download/postgresql-42.7.4.jar
-
-# # Install Debezium JDBC Sink Connector (compatible version)
-# RUN cd /kafka/libs && \
-#     curl -L -o debezium-connector-jdbc-3.2.1.Final.jar \
-#     https://repo1.maven.org/maven2/io/debezium/debezium-connector-jdbc/3.2.1.Final/debezium-connector-jdbc-3.2.1.Final.jar
-
-# # Install SQL Server JDBC Driver dan Connector
-# RUN cd /kafka/libs && \
-#     curl -o mssql-jdbc.jar https://repo1.maven.org/maven2/com/microsoft/sqlserver/mssql-jdbc/12.4.2.jre11/mssql-jdbc-12.4.2.jre11.jar
-
-# # Install SQL Server JDBC Driver dan Connector
-# RUN cd /kafka/connect/debezium-connector-sqlserver && \
-#     curl -o mssql-jdbc.jar https://repo1.maven.org/maven2/com/microsoft/sqlserver/mssql-jdbc/12.4.2.jre11/mssql-jdbc-12.4.2.jre11.jar
-
-# USER kafka
-
-# ===========
-
-ARG DEBEZIUM_VERSION=3.4.1
+        content: `ARG DEBEZIUM_VERSION=3.4.1
 ARG CONFLUENT_VERSION=8.0.0
 ARG CLICKHOUSE_KAFKA_CONNECT_VERSION=1.3.1
+ARG CONFLUENT_JDBC_CONNECTOR_VERSION=10.8.4
 ARG JDBC_SINK_VERSION=3.4.1.Final
-ARG OPENLINEAGE_VERSION=3.4.1.Final
+ARG CLICKHOUSE_JDBC_VERSION=0.9.7
+
 FROM confluentinc/cp-kafka-connect:\${CONFLUENT_VERSION} AS cp
-ARG CONFLUENT_VERSION
 ARG CLICKHOUSE_KAFKA_CONNECT_VERSION
+ARG CONFLUENT_JDBC_CONNECTOR_VERSION
+
 RUN confluent-hub install --no-prompt clickhouse/clickhouse-kafka-connect:v\${CLICKHOUSE_KAFKA_CONNECT_VERSION}
+RUN confluent-hub install --no-prompt confluentinc/kafka-connect-jdbc:\${CONFLUENT_JDBC_CONNECTOR_VERSION}
+
 FROM quay.io/debezium/connect:\${DEBEZIUM_VERSION}
 ARG JDBC_SINK_VERSION
-ARG OPENLINEAGE_VERSION
-# Install PostgreSQL JDBC Driver
+ARG CLICKHOUSE_JDBC_VERSION
+
 USER root
-RUN cd /kafka/connect && \
-    mkdir -p jdbc-sink && \
-    cd jdbc-sink && \
-    curl -o postgresql.jar https://jdbc.postgresql.org/download/postgresql-42.7.4.jar
-# Install Debezium JDBC Sink Connector (compatible version)
+
+RUN mkdir -p /kafka/connect/jdbc-sink && \
+    cd /kafka/connect/jdbc-sink && \
+    curl -fsSL -o postgresql.jar https://jdbc.postgresql.org/download/postgresql-42.7.4.jar
+
 RUN cd /kafka/libs && \
-    curl -L -o debezium-connector-jdbc-\${JDBC_SINK_VERSION}.jar \
+    curl -fsSL -o debezium-connector-jdbc-\${JDBC_SINK_VERSION}.jar \
     https://repo1.maven.org/maven2/io/debezium/debezium-connector-jdbc/\${JDBC_SINK_VERSION}/debezium-connector-jdbc-\${JDBC_SINK_VERSION}.jar
-# Install Debezium OpenLineage integration libraries
-RUN cd /tmp && \
-    curl -L -o debezium-openlineage-core-libs.tar.gz \
-    https://repo1.maven.org/maven2/io/debezium/debezium-openlineage-core/\${OPENLINEAGE_VERSION}/debezium-openlineage-core-\${OPENLINEAGE_VERSION}-libs.tar.gz && \
-    mkdir -p /tmp/debezium-openlineage && \
-    tar -xzf debezium-openlineage-core-libs.tar.gz -C /tmp/debezium-openlineage && \
-    copied=0; \
-    plugin_copied=0; \
-    for jar in /tmp/debezium-openlineage/*.jar /tmp/debezium-openlineage/*/*.jar /tmp/debezium-openlineage/*/*/*.jar /tmp/debezium-openlineage/*/*/*/*.jar; do \
-      if [ -f "$jar" ]; then \
-        cp "$jar" /kafka/libs/; \
-        for plugin_dir in /kafka/connect/debezium-connector-* /kafka/connect/jdbc-sink; do \
-          if [ -d "$plugin_dir" ]; then \
-            cp "$jar" "$plugin_dir/"; \
-            plugin_copied=$((plugin_copied + 1)); \
-          fi; \
-        done; \
-        copied=$((copied + 1)); \
-      fi; \
-    done; \
-    test "$copied" -gt 0 && \
-    test "$plugin_copied" -gt 0 && \
-    rm -rf /tmp/debezium-openlineage /tmp/debezium-openlineage-core-libs.tar.gz
-# Install SQL Server JDBC Driver dan Connector
+
 RUN cd /kafka/libs && \
-    curl -o mssql-jdbc.jar https://repo1.maven.org/maven2/com/microsoft/sqlserver/mssql-jdbc/12.4.2.jre11/mssql-jdbc-12.4.2.jre11.jar
-# Install SQL Server JDBC Driver dan Connector
+    curl -fsSL -o mssql-jdbc.jar https://repo1.maven.org/maven2/com/microsoft/sqlserver/mssql-jdbc/12.4.2.jre11/mssql-jdbc-12.4.2.jre11.jar
+
 RUN cd /kafka/connect/debezium-connector-sqlserver && \
-    curl -o mssql-jdbc.jar https://repo1.maven.org/maven2/com/microsoft/sqlserver/mssql-jdbc/12.4.2.jre11/mssql-jdbc-12.4.2.jre11.jar
-# Tambahan ClickHouse connector dari stage Confluent Hub
+    curl -fsSL -o mssql-jdbc.jar https://repo1.maven.org/maven2/com/microsoft/sqlserver/mssql-jdbc/12.4.2.jre11/mssql-jdbc-12.4.2.jre11.jar
+
 COPY --from=cp --chown=kafka:kafka /usr/share/confluent-hub-components/clickhouse-clickhouse-kafka-connect /kafka/connect/clickhouse
+COPY --from=cp --chown=kafka:kafka /usr/share/confluent-hub-components/confluentinc-kafka-connect-jdbc /kafka/connect/confluentinc-kafka-connect-jdbc
+
+RUN cd /kafka/connect/confluentinc-kafka-connect-jdbc && \
+    curl -fsSL -o clickhouse-jdbc-\${CLICKHOUSE_JDBC_VERSION}-all.jar \
+    https://repo1.maven.org/maven2/com/clickhouse/clickhouse-jdbc/\${CLICKHOUSE_JDBC_VERSION}/clickhouse-jdbc-\${CLICKHOUSE_JDBC_VERSION}-all.jar
+
 USER kafka`,
       },
       {
@@ -657,17 +617,11 @@ USER kafka`,
     environment:
       - KAFKA_NODE_ID=1
       - KAFKA_PROCESS_ROLES=broker,controller
-
-        # LISTEN
       - KAFKA_LISTENERS=PLAINTEXT://0.0.0.0:9093,PLAINTEXT_HOST://0.0.0.0:19092,CONTROLLER://0.0.0.0:19093
-
-        # ADVERTISE (INI YANG PENTING)
       - KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9093,PLAINTEXT_HOST://kafka:19092
-
       - KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER
       - KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       - KAFKA_CONTROLLER_QUORUM_VOTERS=1@kafka:19093
-
       - KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1
       - KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1
       - KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1
@@ -697,62 +651,6 @@ USER kafka`,
       STATUS_STORAGE_REPLICATION_FACTOR: -1
       KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
       VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
-    volumes:
-      - ./openlineage.yml:/kafka/openlineage.yml:ro
-    networks:
-      - knet
-
-  marquez-db:
-    image: postgres:14
-    container_name: marquez-db
-    ports:
-      - "15432:5432"
-    environment:
-      POSTGRES_DB: marquez
-      POSTGRES_USER: marquez
-      POSTGRES_PASSWORD: marquez
-    volumes:
-      - marquez_db_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U marquez -d marquez"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-    networks:
-      - knet
-
-  marquez-api:
-    image: marquezproject/marquez:0.51.1
-    container_name: marquez-api
-    environment:
-      MARQUEZ_PORT: 5000
-      MARQUEZ_ADMIN_PORT: 5001
-      POSTGRES_HOST: marquez-db
-      POSTGRES_PORT: 5432
-      SEARCH_ENABLED: "false"
-    ports:
-      - "5000:5000"
-      - "5001:5001"
-    volumes:
-      - marquez_data:/opt/marquez
-    depends_on:
-      marquez-db:
-        condition: service_healthy
-    networks:
-      - knet
-
-  marquez-web:
-    image: marquezproject/marquez-web:0.51.1
-    container_name: marquez-web
-    environment:
-      MARQUEZ_HOST: marquez-api
-      MARQUEZ_PORT: 5000
-      WEB_PORT: 3000
-      REACT_APP_ADVANCED_SEARCH: "false"
-    ports:
-      - "3000:3000"
-    depends_on:
-      - marquez-api
     networks:
       - knet
 
@@ -768,7 +666,7 @@ USER kafka`,
       SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: "kafka:19092"
     networks:
       - knet
-  
+
   kafka-ui:
     image: provectuslabs/kafka-ui:latest
     container_name: kafka-ui
@@ -785,13 +683,7 @@ USER kafka`,
 
 networks:
   knet:
-    driver: bridge
-
-volumes:
-  mssql_data:
-  postgres_data:
-  marquez_data:
-  marquez_db_data:`,
+    driver: bridge`,
       },
       {
         title: "cdc-sink-kafka/docker-compose.yml",

@@ -325,6 +325,24 @@ const hiddenManagedSinkDefaults: Partial<Record<DbType, string[]>> = {
   oracle: ["connection.driver", "hibernate.dialect"],
 };
 
+const legacyRemovedConfigKeys = new Set<string>([
+  "openlineage.integration.enabled",
+  "openlineage.integration.config.file.path",
+  "openlineage.integration.job.namespace",
+  "openlineage.integration.job.description",
+  "openlineage.integration.job.tags",
+  "openlineage.integration.job.owners",
+  "openlineage.integration.dataset.kafka.bootstrap.servers",
+  "transforms.openlineage.type",
+]);
+
+const stripOpenLineageFromTransforms = (value?: string) =>
+  (value || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item && item.toLowerCase() !== "openlineage")
+    .join(",");
+
 const sourceDbTypeOptions: { value: SourceDbType; label: string }[] = [
   { value: "postgres", label: "PostgreSQL" },
   { value: "mysql", label: "MySQL" },
@@ -440,7 +458,6 @@ const fieldHoverDocs: Record<string, string> = {
   "database.server.id": "ID unik server MySQL/MariaDB untuk CDC. Jangan bentrok dengan replika lain.",
   "database.encrypt": "Pengaturan enkripsi koneksi SQL Server. Sesuaikan dengan TLS environment.",
   transforms: "Daftar SMT (Single Message Transform) yang dipakai, dipisah koma sesuai urutan eksekusi.",
-  "transforms.openlineage.type": "Tipe transform OpenLineage untuk enrich metadata lineage.",
   "transforms.rename.type": "Jenis SMT rename field yang digunakan setelah transform sebelumnya.",
   "transforms.rename.renames": "Daftar rename field dalam format lama:baru dipisah koma.",
   "transforms.rename.exclude": "Daftar field value yang dihapus (nama baru).",
@@ -452,13 +469,6 @@ const fieldHoverDocs: Record<string, string> = {
   "transforms.unwrap.add.fields.prefix": "Prefix untuk field tambahan hasil unwrap. Kosong berarti nama field dipakai apa adanya.",
   "transforms.flatten.type": "SMT Flatten untuk meratakan struktur nested JSON menjadi field yang lebih sederhana.",
   "transforms.flatten.delimiter": "Pemisah nama field hasil flatten, misalnya _ atau .",
-  "openlineage.integration.enabled": "Aktif/nonaktif integrasi OpenLineage pada connector.",
-  "openlineage.integration.config.file.path": "Path file konfigurasi OpenLineage di dalam container Connect.",
-  "openlineage.integration.job.namespace": "Namespace job lineage agar grouping lineage antar connector rapi.",
-  "openlineage.integration.job.description": "Deskripsi job lineage untuk konteks observabilitas.",
-  "openlineage.integration.job.tags": "Tag lineage dalam format key=value, dipisah koma.",
-  "openlineage.integration.job.owners": "Pemilik job lineage untuk ownership data product.",
-  "openlineage.integration.dataset.kafka.bootstrap.servers": "Broker Kafka yang dipakai OpenLineage saat resolve dataset metadata.",
   "decimal.handling.mode": "Strategi konversi decimal dari source ke format event/sink.",
   "producer.override.compression.type": "Kompresi producer connector saat publish event ke Kafka.",
   "publication.name": "Nama publication PostgreSQL untuk logical decoding.",
@@ -515,14 +525,6 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       "snapshot.mode": "initial",
       "snapshot.include.collection.list": "public.orders",
       "snapshot.fetch.size": "20000",
-      "openlineage.integration.enabled": "true",
-      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
-      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
-      "openlineage.integration.job.description": "PostgreSQL CDC source connector",
-      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
-      "openlineage.integration.job.owners": "Data Platform=maintainer",
-      transforms: "openlineage",
-      "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
       "plugin.name": "pgoutput",
       "publication.autocreate.mode": "disabled",
       "schema.history.internal.kafka.bootstrap.servers": "kafka:9093",
@@ -569,14 +571,7 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       },
     ],
     optionalFields: [
-      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
-      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
-      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
-      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
-      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
-      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
       { key: "transforms", label: "Transforms", required: false },
-      { key: "transforms.openlineage.type", label: "Transforms OpenLineage Type", required: false },
       { key: "plugin.name", label: "Plugin Name", required: false },
       { key: "publication.autocreate.mode", label: "Publication Autocreate", required: false },
       {
@@ -609,14 +604,6 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       "snapshot.mode": "initial",
       "schema.history.internal.kafka.bootstrap.servers": "kafka:9093",
       "schema.history.internal.kafka.topic": "schema-changes.cdc_source",
-      "openlineage.integration.enabled": "true",
-      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
-      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
-      "openlineage.integration.job.description": "MySQL CDC source connector",
-      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
-      "openlineage.integration.job.owners": "Data Platform=maintainer",
-      transforms: "openlineage",
-      "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
       "database.server.id": "184054",
     },
     essentialFields: [
@@ -643,14 +630,7 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       },
     ],
     optionalFields: [
-      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
-      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
-      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
-      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
-      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
-      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
       { key: "transforms", label: "Transforms", required: false },
-      { key: "transforms.openlineage.type", label: "Transforms OpenLineage Type", required: false },
     ],
   },
   mariadb: {
@@ -666,14 +646,6 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       "database.include.list": "mariadb_cdc",
       "table.include.list": "mariadb_cdc.orders",
       "snapshot.mode": "initial",
-      "openlineage.integration.enabled": "true",
-      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
-      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
-      "openlineage.integration.job.description": "MariaDB CDC source connector",
-      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
-      "openlineage.integration.job.owners": "Data Platform=maintainer",
-      transforms: "openlineage",
-      "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
       "schema.history.internal.kafka.bootstrap.servers": "kafka:9093",
       "schema.history.internal.kafka.topic": "schema-changes.mariadb_cdc",
       "database.server.id": "184055",
@@ -702,14 +674,7 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       },
     ],
     optionalFields: [
-      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
-      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
-      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
-      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
-      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
-      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
       { key: "transforms", label: "Transforms", required: false },
-      { key: "transforms.openlineage.type", label: "Transforms OpenLineage Type", required: false },
     ],
   },
   mssql: {
@@ -726,14 +691,6 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       "topic.prefix": "samplev2",
       "snapshot.mode": "initial",
       "tasks.max": "1",
-      "openlineage.integration.enabled": "true",
-      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
-      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
-      "openlineage.integration.job.description": "SQL Server CDC source connector",
-      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
-      "openlineage.integration.job.owners": "Data Platform=maintainer",
-      transforms: "openlineage",
-      "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
       "key.converter": "org.apache.kafka.connect.json.JsonConverter",
       "key.converter.schemas.enable": "true",
       "schema.history.internal.consumer.bootstrap.servers": "kafka:9093",
@@ -766,14 +723,7 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
     ],
     optionalFields: [
       { key: "tasks.max", label: "Jumlah Tasks Maksimal", required: false },
-      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
-      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
-      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
-      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
-      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
-      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
       { key: "transforms", label: "Transforms", required: false },
-      { key: "transforms.openlineage.type", label: "Transforms OpenLineage Type", required: false },
       { key: "key.converter", label: "Key Converter", required: false },
       { key: "key.converter.schemas.enable", label: "Key Converter Schemas Enable", required: false },
       {
@@ -813,14 +763,6 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       "schema.include.list": "ORACLECDC",
       "table.include.list": "ORACLECDC.ORDERS",
       "snapshot.mode": "initial",
-      "openlineage.integration.enabled": "true",
-      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
-      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
-      "openlineage.integration.job.description": "Oracle CDC source connector",
-      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
-      "openlineage.integration.job.owners": "Data Platform=maintainer",
-      transforms: "openlineage",
-      "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
       "schema.history.internal.kafka.bootstrap.servers": "kafka:9093",
       "schema.history.internal.kafka.topic": "schema-changes.oraclecdc",
       "decimal.handling.mode": "precise",
@@ -850,14 +792,7 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       },
     ],
     optionalFields: [
-      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
-      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
-      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
-      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
-      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
-      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
       { key: "transforms", label: "Transforms", required: false },
-      { key: "transforms.openlineage.type", label: "Transforms OpenLineage Type", required: false },
       { key: "decimal.handling.mode", label: "Decimal Handling Mode", required: false },
     ],
   },
@@ -900,8 +835,7 @@ const createFlatSourceSchema = (schema: FormSchema): FormSchema => ({
   defaults: {
     ...schema.defaults,
     name: addConnectorFlatSuffix(schema.defaults.name || ""),
-    transforms: "openlineage,flatten",
-    "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
+    transforms: "flatten",
     "transforms.flatten.type": "org.apache.kafka.connect.transforms.Flatten$Value",
     "transforms.flatten.delimiter": ".",
     "key.converter": "org.apache.kafka.connect.json.JsonConverter",
@@ -949,13 +883,6 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       "connection.url": "jdbc:postgresql://76.13.198.32:5433/test_cdc_sink",
       "connection.username": "postgres",
       "connection.password": "postgres",
-      "openlineage.integration.enabled": "true",
-      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
-      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
-      "openlineage.integration.job.description": "PostgreSQL JDBC sink connector",
-      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
-      "openlineage.integration.job.owners": "Data Platform=maintainer",
-      "openlineage.integration.dataset.kafka.bootstrap.servers": "kafka:9093",
       "insert.mode": "upsert",
       "delete.enabled": "true",
       "primary.key.mode": "record_key",
@@ -976,21 +903,6 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       },
     ],
     optionalFields: [
-      {
-        key: "openlineage.integration.enabled",
-        label: "OpenLineage Integration Enabled",
-        required: false,
-      },
-      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
-      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
-      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
-      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
-      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
-      {
-        key: "openlineage.integration.dataset.kafka.bootstrap.servers",
-        label: "OpenLineage Dataset Kafka Bootstrap Servers",
-        required: false,
-      },
       { key: "batch.size", label: "Batch Size", required: false },
     ],
   },
@@ -1011,13 +923,6 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       "hibernate.c3p0.idle_test_period": "60",
       "hibernate.c3p0.preferredTestQuery": "SELECT 1",
       "hibernate.c3p0.testConnectionOnCheckout": "true",
-      "openlineage.integration.enabled": "true",
-      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
-      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
-      "openlineage.integration.job.description": "MySQL JDBC sink connector",
-      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
-      "openlineage.integration.job.owners": "Data Platform=maintainer",
-      "openlineage.integration.dataset.kafka.bootstrap.servers": "kafka:9093",
       "insert.mode": "upsert",
       "delete.enabled": "true",
       "primary.key.mode": "record_key",
@@ -1046,17 +951,6 @@ const sinkSchemas: Record<DbType, FormSchema> = {
         label: "Hibernate C3P0 Test Connection On Checkout",
         required: false,
       },
-      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
-      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
-      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
-      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
-      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
-      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
-      {
-        key: "openlineage.integration.dataset.kafka.bootstrap.servers",
-        label: "OpenLineage Dataset Kafka Bootstrap Servers",
-        required: false,
-      },
       { key: "batch.size", label: "Batch Size", required: false },
     ],
   },
@@ -1077,13 +971,6 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       "hibernate.c3p0.idle_test_period": "60",
       "hibernate.c3p0.preferredTestQuery": "SELECT 1",
       "hibernate.c3p0.testConnectionOnCheckout": "true",
-      "openlineage.integration.enabled": "true",
-      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
-      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
-      "openlineage.integration.job.description": "MariaDB JDBC sink connector",
-      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
-      "openlineage.integration.job.owners": "Data Platform=maintainer",
-      "openlineage.integration.dataset.kafka.bootstrap.servers": "kafka:9093",
       "insert.mode": "upsert",
       "delete.enabled": "true",
       "primary.key.mode": "record_key",
@@ -1094,17 +981,6 @@ const sinkSchemas: Record<DbType, FormSchema> = {
     },
     essentialFields: sharedSinkEssentialFields,
     optionalFields: [
-      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
-      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
-      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
-      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
-      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
-      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
-      {
-        key: "openlineage.integration.dataset.kafka.bootstrap.servers",
-        label: "OpenLineage Dataset Kafka Bootstrap Servers",
-        required: false,
-      },
       { key: "hibernate.c3p0.min_size", label: "Hibernate C3P0 Min Size", required: false },
       { key: "hibernate.c3p0.max_size", label: "Hibernate C3P0 Max Size", required: false },
       { key: "hibernate.c3p0.timeout", label: "Hibernate C3P0 Timeout", required: false },
@@ -1135,13 +1011,6 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       "connection.url": "jdbc:sqlserver://76.13.198.32:11433;databaseName=TestDatabase;encrypt=false;trustServerCertificate=true",
       "connection.username": "SA",
       "connection.password": "MyStrongPassword123!",
-      "openlineage.integration.enabled": "true",
-      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
-      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
-      "openlineage.integration.job.description": "SQL Server JDBC sink connector",
-      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
-      "openlineage.integration.job.owners": "Data Platform=maintainer",
-      "openlineage.integration.dataset.kafka.bootstrap.servers": "kafka:9093",
       "insert.mode": "upsert",
       "delete.enabled": "true",
       "primary.key.mode": "record_key",
@@ -1152,17 +1021,6 @@ const sinkSchemas: Record<DbType, FormSchema> = {
     },
     essentialFields: sharedSinkEssentialFields,
     optionalFields: [
-      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
-      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
-      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
-      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
-      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
-      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
-      {
-        key: "openlineage.integration.dataset.kafka.bootstrap.servers",
-        label: "OpenLineage Dataset Kafka Bootstrap Servers",
-        required: false,
-      },
       { key: "batch.size", label: "Batch Size", required: false },
     ],
   },
@@ -1177,13 +1035,6 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       "connection.username": "ORACLECDC",
       "connection.password": "YourPassword123",
       "hibernate.dialect": "org.hibernate.dialect.OracleDialect",
-      "openlineage.integration.enabled": "true",
-      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
-      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
-      "openlineage.integration.job.description": "Oracle JDBC sink connector",
-      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
-      "openlineage.integration.job.owners": "Data Platform=maintainer",
-      "openlineage.integration.dataset.kafka.bootstrap.servers": "kafka:9093",
       "insert.mode": "upsert",
       "delete.enabled": "true",
       "primary.key.mode": "record_key",
@@ -1194,17 +1045,6 @@ const sinkSchemas: Record<DbType, FormSchema> = {
     },
     essentialFields: sharedSinkEssentialFields,
     optionalFields: [
-      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
-      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
-      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
-      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
-      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
-      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
-      {
-        key: "openlineage.integration.dataset.kafka.bootstrap.servers",
-        label: "OpenLineage Dataset Kafka Bootstrap Servers",
-        required: false,
-      },
       { key: "batch.size", label: "Batch Size", required: false },
     ],
   },
@@ -1222,13 +1062,6 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       database: "clickhouse_cdc",
       username: "cdc_user",
       password: "strong_password",
-      "openlineage.integration.enabled": "true",
-      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
-      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
-      "openlineage.integration.job.description": "ClickHouse sink connector",
-      "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
-      "openlineage.integration.job.owners": "Data Platform=maintainer",
-      "openlineage.integration.dataset.kafka.bootstrap.servers": "kafka:9093",
       exactlyOnce: "false",
       "errors.retry.timeout": "60",
       "consumer.override.auto.offset.reset": "earliest",
@@ -1270,17 +1103,6 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       { key: "password", label: "Password", required: true, type: "password" },
     ],
     optionalFields: [
-      { key: "openlineage.integration.enabled", label: "OpenLineage Integration Enabled", required: false },
-      { key: "openlineage.integration.config.file.path", label: "OpenLineage Config File Path", required: false },
-      { key: "openlineage.integration.job.namespace", label: "OpenLineage Job Namespace", required: false },
-      { key: "openlineage.integration.job.description", label: "OpenLineage Job Description", required: false },
-      { key: "openlineage.integration.job.tags", label: "OpenLineage Job Tags", required: false },
-      { key: "openlineage.integration.job.owners", label: "OpenLineage Job Owners", required: false },
-      {
-        key: "openlineage.integration.dataset.kafka.bootstrap.servers",
-        label: "OpenLineage Dataset Kafka Bootstrap Servers",
-        required: false,
-      },
       { key: "exactlyOnce", label: "Exactly Once", required: false },
       { key: "errors.retry.timeout", label: "Errors Retry Timeout", required: false },
       {
@@ -1328,48 +1150,14 @@ const sinkSchemas: Record<DbType, FormSchema> = {
 const sourceConditionalRequired: Record<SourceDbType, { trigger: string; fields: string[] }[]> = {
   postgres: [
     {
-      trigger: "transforms",
-      fields: [
-        "transforms.openlineage.type",
-      ],
-    },
-    {
       trigger: "snapshot.mode",
       fields: ["snapshot.include.collection.list"],
     },
   ],
-  mysql: [
-    {
-      trigger: "transforms",
-      fields: [
-        "transforms.openlineage.type",
-      ],
-    },
-  ],
-  mariadb: [
-    {
-      trigger: "transforms",
-      fields: [
-        "transforms.openlineage.type",
-      ],
-    },
-  ],
-  mssql: [
-    {
-      trigger: "transforms",
-      fields: [
-        "transforms.openlineage.type",
-      ],
-    },
-  ],
-  oracle: [
-    {
-      trigger: "transforms",
-      fields: [
-        "transforms.openlineage.type",
-      ],
-    },
-  ],
+  mysql: [],
+  mariadb: [],
+  mssql: [],
+  oracle: [],
 };
 
 const detectDbType = (side: "source" | "sink", values?: Record<string, string>): DbType => {
@@ -1514,13 +1302,17 @@ export function ConfigurationForm({
       const defaultValue = schema.defaults[key] ?? "";
       const fieldMeta = fieldMap.get(key);
       if (mode === "edit") {
-        acc[key] = previousValue ?? initialValue ?? "";
+        acc[key] =
+          key === "transforms"
+            ? stripOpenLineageFromTransforms(previousValue ?? initialValue ?? "")
+            : previousValue ?? initialValue ?? "";
       } else {
         const shouldApplyDefault = fieldMeta
           ? shouldUseDefaultValue(fieldMeta.field, fieldMeta.isOptionalField)
           : hiddenDefaultKeys.includes(key);
 
-        acc[key] = previousValue ?? (shouldApplyDefault ? defaultValue : "");
+        const nextValue = previousValue ?? (shouldApplyDefault ? defaultValue : "");
+        acc[key] = key === "transforms" ? stripOpenLineageFromTransforms(nextValue) : nextValue;
       }
       return acc;
     }, {});
@@ -1586,8 +1378,14 @@ export function ConfigurationForm({
 
     return Object.fromEntries(
       Object.entries(initialValues)
-        .filter(([key, value]) => !allKnownFieldKeys.has(key) && !isVirtualConfigKey(key) && `${value}`.trim() !== "")
-        .map(([key, value]) => [key, `${value}`])
+        .filter(
+          ([key, value]) =>
+            !allKnownFieldKeys.has(key) &&
+            !legacyRemovedConfigKeys.has(key) &&
+            !isVirtualConfigKey(key) &&
+            `${value}`.trim() !== ""
+        )
+        .map(([key, value]) => [key, key === "transforms" ? stripOpenLineageFromTransforms(`${value}`) : `${value}`])
     );
   }, [allKnownFieldKeys, initialValues]);
 
@@ -1856,19 +1654,7 @@ export function ConfigurationForm({
         const triggerValue = (config[rule.trigger] || "").trim();
         if (!triggerValue) continue;
 
-        const transformList = triggerValue
-          .split(",")
-          .map((item) => item.trim().toLowerCase())
-          .filter(Boolean);
-
-        const requiredDepFields = rule.fields.filter((key) => {
-          if (key === "transforms.openlineage.type") {
-            return transformList.includes("openlineage");
-          }
-          return true;
-        });
-
-        const missingDep = requiredDepFields.find((key) => !(submissionConfig[key] || "").trim());
+        const missingDep = rule.fields.find((key) => !(submissionConfig[key] || "").trim());
         if (missingDep) {
           toast.error(`Field terkait ${rule.trigger} wajib diisi: ${missingDep}`);
           return;

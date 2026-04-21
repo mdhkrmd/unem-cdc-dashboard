@@ -82,8 +82,6 @@ const fieldHoverDocs: Record<string, string> = {
     "Bootstrap servers Kafka untuk schema history internal Debezium.",
   "schema.history.internal.kafka.topic":
     "Topic Kafka untuk schema history internal Debezium.",
-  "openlineage.integration.job.description":
-    "Deskripsi job OpenLineage untuk connector ini.",
   "key.converter": "Converter untuk Kafka message key.",
   "key.converter.schemas.enable": "Aktif/nonaktif metadata schema pada key converter.",
   "value.converter": "Converter untuk Kafka message value.",
@@ -118,8 +116,6 @@ const sourceSchema: FormSchema = {
     zeroScaleColumns: "EMPLOYEE_ID,DEPARTMENT_ID",
     "schema.history.internal.kafka.bootstrap.servers": "kafka:9093",
     "schema.history.internal.kafka.topic": "schema-changes.oracle_ch_flat.employees",
-    "openlineage.integration.job.description":
-      "Oracle CDC source connector for ClickHouse employees flat JSON",
     "key.converter": "org.apache.kafka.connect.json.JsonConverter",
     "key.converter.schemas.enable": "false",
     "value.converter": "org.apache.kafka.connect.json.JsonConverter",
@@ -170,11 +166,6 @@ const sourceSchema: FormSchema = {
       required: false,
     },
     {
-      key: "openlineage.integration.job.description",
-      label: "OpenLineage Job Description",
-      required: false,
-    },
-    {
       key: "key.converter",
       label: "Key Converter",
       required: false,
@@ -210,8 +201,6 @@ const sinkSchema: FormSchema = {
     password: "password_sink",
     "errors.retry.timeout": "60000",
     clickhouseSettings: "async_insert=0,wait_for_async_insert=0",
-    "openlineage.integration.job.description":
-      "ClickHouse sink connector for Oracle employees flat JSON",
     "key.converter": "org.apache.kafka.connect.json.JsonConverter",
     "key.converter.schemas.enable": "false",
     "value.converter": "org.apache.kafka.connect.json.JsonConverter",
@@ -247,11 +236,6 @@ const sinkSchema: FormSchema = {
       required: false,
     },
     { key: "clickhouseSettings", label: "ClickHouse Settings", required: false },
-    {
-      key: "openlineage.integration.job.description",
-      label: "OpenLineage Job Description",
-      required: false,
-    },
     {
       key: "key.converter",
       label: "Key Converter",
@@ -418,9 +402,6 @@ const createInitialSourceConfig = (values?: Record<string, string>) => {
     "schema.history.internal.kafka.topic":
       values?.["schema.history.internal.kafka.topic"] ||
       sourceSchema.defaults["schema.history.internal.kafka.topic"],
-    "openlineage.integration.job.description":
-      values?.["openlineage.integration.job.description"] ||
-      sourceSchema.defaults["openlineage.integration.job.description"],
     "key.converter": values?.["key.converter"] || sourceSchema.defaults["key.converter"],
     "key.converter.schemas.enable":
       values?.["key.converter.schemas.enable"] || sourceSchema.defaults["key.converter.schemas.enable"],
@@ -458,9 +439,6 @@ const createInitialSinkConfig = (values?: Record<string, string>) =>
         "errors.retry.timeout":
           values?.["errors.retry.timeout"] || sinkSchema.defaults["errors.retry.timeout"],
         clickhouseSettings: values?.clickhouseSettings || sinkSchema.defaults.clickhouseSettings,
-        "openlineage.integration.job.description":
-          values?.["openlineage.integration.job.description"] ||
-          sinkSchema.defaults["openlineage.integration.job.description"],
         "key.converter": values?.["key.converter"] || sinkSchema.defaults["key.converter"],
         "key.converter.schemas.enable":
           values?.["key.converter.schemas.enable"] || sinkSchema.defaults["key.converter.schemas.enable"],
@@ -501,8 +479,7 @@ const buildSourcePayload = (config: Record<string, string>) => {
               .join(","),
           }
         : {}),
-      transforms: "openlineage,unwrap",
-      "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
+      transforms: "unwrap",
       "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
       "transforms.unwrap.drop.tombstones": "false",
       "transforms.unwrap.delete.tombstone.handling.mode": "rewrite",
@@ -512,14 +489,6 @@ const buildSourcePayload = (config: Record<string, string>) => {
         config["schema.history.internal.kafka.bootstrap.servers"].trim(),
       "schema.history.internal.kafka.topic":
         config["schema.history.internal.kafka.topic"].trim(),
-      "openlineage.integration.enabled": "true",
-      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
-      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
-      "openlineage.integration.job.description":
-        config["openlineage.integration.job.description"].trim(),
-      "openlineage.integration.job.tags":
-        "env=dev,team=data-engineering,app=indonesian-greeting-bot",
-      "openlineage.integration.job.owners": "Data Platform=maintainer",
       "key.converter": config["key.converter"].trim(),
       "key.converter.schemas.enable": config["key.converter.schemas.enable"].trim(),
       "value.converter": config["value.converter"].trim(),
@@ -546,15 +515,6 @@ const buildSinkPayload = (config: Record<string, string>) => {
       database: config.database.trim(),
       username: config.username.trim(),
       password: config.password,
-      "openlineage.integration.enabled": "true",
-      "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
-      "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
-      "openlineage.integration.job.description":
-        config["openlineage.integration.job.description"].trim(),
-      "openlineage.integration.job.tags":
-        "env=dev,team=data-engineering,app=indonesian-greeting-bot",
-      "openlineage.integration.job.owners": "Data Platform=maintainer",
-      "openlineage.integration.dataset.kafka.bootstrap.servers": "kafka:9093",
       exactlyOnce: "false",
       "errors.retry.timeout": config["errors.retry.timeout"].trim(),
       "errors.log.enable": "true",

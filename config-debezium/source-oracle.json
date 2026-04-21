@@ -1,28 +1,20 @@
 {
-    "name": "oracle-source",
-    "config": {
-        "connector.class": "io.debezium.connector.oracle.OracleConnector",
-        "tasks.max": "1",
-        "database.hostname": "76.13.192.106",
-        "database.port": "1521",
-        "database.user": "C##DBZ",
-        "database.password": "StrongPass123",
-        "database.dbname": "XE",
-        "database.pdb.name": "XEPDB1",
-        "topic.prefix": "oracle",
-        "schema.include.list": "SOURCE_CDC",
-        "table.include.list": "SOURCE_CDC.EMPLOYEES",
-        "snapshot.mode": "initial",
-        "openlineage.integration.enabled": "true",
-        "openlineage.integration.config.file.path": "/kafka/openlineage.yml",
-        "openlineage.integration.job.namespace": "cdc-engine-lineage.cdc",
-        "openlineage.integration.job.description": "Oracle CDC source connector",
-        "openlineage.integration.job.tags": "env=dev,team=data-engineering,app=indonesian-greeting-bot",
-        "openlineage.integration.job.owners": "Data Platform=maintainer",
-        "transforms": "openlineage",
-        "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
-        "schema.history.internal.kafka.bootstrap.servers": "kafka:9093",
-        "schema.history.internal.kafka.topic": "schema-changes.employees",
-        "decimal.handling.mode": "precise"
-    }
+  "name": "oracle-source",
+  "config": {
+    "connector.class": "io.debezium.connector.oracle.OracleConnector",
+    "tasks.max": "1",
+    "database.hostname": "76.13.192.106",
+    "database.port": "1521",
+    "database.user": "C##DBZ",
+    "database.password": "StrongPass123",
+    "database.dbname": "XE",
+    "database.pdb.name": "XEPDB1",
+    "topic.prefix": "oracle",
+    "schema.include.list": "SOURCE_CDC",
+    "table.include.list": "SOURCE_CDC.EMPLOYEES",
+    "snapshot.mode": "initial",
+    "schema.history.internal.kafka.bootstrap.servers": "kafka:9093",
+    "schema.history.internal.kafka.topic": "schema-changes.employees",
+    "decimal.handling.mode": "precise"
+  }
 }

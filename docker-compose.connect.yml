@@ -45,8 +45,6 @@ services:
       REST_ADVERTISED_HOST_NAME: kconnect
       REST_PORT: 8083
       PLUGIN_PATH: /kafka/connect
-    volumes:
-      - ./openlineage.yml:/kafka/openlineage.yml:ro
     networks:
       - knet_main
 

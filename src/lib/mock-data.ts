@@ -47,8 +47,6 @@ export const defaultSourceConfig = {
     "topic.prefix": "dbserver1",
     "schema.include.list": "source_db",
     "table.include.list": "source_db.customers",
-    "transforms": "openlineage",
-    "transforms.openlineage.type": "io.debezium.transforms.openlineage.OpenLineage",
     "snapshot.mode": "initial",
     "snapshot.include.collection.list": "source_db.customers",
     "snapshot.fetch.size": "1024",

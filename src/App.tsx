@@ -5,7 +5,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import Index from "./pages/Index";
-import DataLineage from "./pages/DataLineage";
 import DataLineageNew from "./pages/DataLineageNew";
 import Documentation from "./pages/Documentation";
 import NotFound from "./pages/NotFound";
@@ -21,7 +20,6 @@ const App = () => (
         <BrowserRouter>
           <Routes>
             <Route path="/" element={<Index />} />
-            <Route path="/data-lineage" element={<DataLineage />} />
             <Route path="/data-lineage-new" element={<DataLineageNew />} />
             <Route path="/documentation" element={<Documentation />} />
             <Route path="*" element={<NotFound />} />

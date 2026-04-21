@@ -217,6 +217,25 @@ def _build_source_connection_request(
 def _build_sink_connection_request(
     db_type: str, connector_config: Dict[str, Any]
 ) -> Optional[Dict[str, str]]:
+    if db_type == "ClickHouse":
+        host = str(connector_config.get("hostname") or "").strip()
+        port = str(connector_config.get("port") or "").strip()
+        database_name = str(connector_config.get("database") or "").strip()
+        username = str(connector_config.get("username") or "").strip()
+        password = str(connector_config.get("password") or "").strip()
+
+        if not (host and port and database_name and username):
+            return None
+
+        return {
+            "type": db_type,
+            "host": host,
+            "port": port,
+            "database": database_name,
+            "username": username,
+            "password": password,
+        }
+
     jdbc_parts = _parse_jdbc_url(connector_config.get("connection.url"))
     host = str(jdbc_parts.get("host") or "").strip()
     port = str(jdbc_parts.get("port") or "").strip()
@@ -369,7 +388,11 @@ def _extract_source_topics(
 def _extract_sink_targets(connector_config: Dict[str, Any]) -> List[Dict[str, Optional[str]]]:
     topics = _split_topic_list(connector_config.get("topics"))
     topic_map_entries = _split_csv(connector_config.get("topic2TableMap"))
-    table_name_format = str(connector_config.get("table.name.format") or "").strip() or None
+    table_name_format = (
+        str(connector_config.get("table.name.format") or "").strip()
+        or str(connector_config.get("clickhouse.table.name.format") or "").strip()
+        or None
+    )
     mapping: Dict[str, str] = {}
 
     for entry in topic_map_entries:
@@ -652,9 +675,6 @@ def _infer_connector_db_type(name: str, connector_class: str, connector_config: 
     connection_url = str(connector_config.get("connection.url") or "").lower()
     connection_driver = str(connector_config.get("connection.driver") or "").lower()
     hibernate_dialect = str(connector_config.get("hibernate.dialect") or "").lower()
-    job_description = str(
-        connector_config.get("openlineage.integration.job.description") or ""
-    ).lower()
     database_include_list = str(connector_config.get("database.include.list") or "").lower()
 
     search_space = " ".join(
@@ -664,7 +684,6 @@ def _infer_connector_db_type(name: str, connector_class: str, connector_config: 
             connection_url,
             connection_driver,
             hibernate_dialect,
-            job_description,
             database_include_list,
         ]
     )
