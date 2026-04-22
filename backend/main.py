@@ -170,12 +170,76 @@ def _parse_jdbc_url(connection_url: Optional[str]) -> Dict[str, Optional[str]]:
     if normalized.startswith("jdbc:"):
         normalized = normalized[5:]
 
+    if normalized.lower().startswith("sqlserver://"):
+        sqlserver_target = normalized[len("sqlserver://") :].lstrip("/")
+        host_port_segment, *property_segments = sqlserver_target.split(";")
+
+        host = host_port_segment.strip() or None
+        port = None
+        if host and ":" in host:
+            possible_host, possible_port = host.rsplit(":", 1)
+            if possible_port.isdigit():
+                host = possible_host.strip() or None
+                port = possible_port
+
+        properties: Dict[str, str] = {}
+        for segment in property_segments:
+            if "=" not in segment:
+                continue
+            key, value = segment.split("=", 1)
+            cleaned_key = key.strip().lower()
+            cleaned_value = value.strip()
+            if cleaned_key and cleaned_value:
+                properties[cleaned_key] = cleaned_value
+
+        return {
+            "host": host,
+            "port": port,
+            "database": properties.get("databasename") or properties.get("database"),
+        }
+
+    if normalized.lower().startswith("oracle:thin:@"):
+        oracle_target = normalized[len("oracle:thin:@") :].strip()
+
+        if oracle_target.startswith("//"):
+            parsed = urlparse(f"oracle:{oracle_target}")
+            database_name = parsed.path.lstrip("/").split("?", 1)[0] if parsed.path else None
+            port = None
+            try:
+                port = str(parsed.port) if parsed.port else None
+            except ValueError:
+                port = None
+
+            return {
+                "host": parsed.hostname,
+                "port": port,
+                "database": database_name or None,
+            }
+
+        if oracle_target.startswith("("):
+            return {"host": None, "port": None, "database": None}
+
+        sid_parts = [part.strip() for part in oracle_target.split(":") if part.strip()]
+        if len(sid_parts) >= 3 and sid_parts[-2].isdigit():
+            return {
+                "host": sid_parts[-3],
+                "port": sid_parts[-2],
+                "database": sid_parts[-1],
+            }
+
+        return {"host": None, "port": None, "database": None}
+
     parsed = urlparse(normalized)
     database_name = parsed.path.lstrip("/").split("?", 1)[0] if parsed.path else None
+    port = None
+    try:
+        port = str(parsed.port) if parsed.port else None
+    except ValueError:
+        port = None
 
     return {
         "host": parsed.hostname,
-        "port": str(parsed.port) if parsed.port else None,
+        "port": port,
         "database": database_name or None,
     }
 
@@ -221,6 +285,7 @@ def _build_source_connection_request(
         "database": database_name,
         "username": username,
         "password": password,
+        "timeout_seconds": "3",
     }
 
 
@@ -244,6 +309,7 @@ def _build_sink_connection_request(
             "database": database_name,
             "username": username,
             "password": password,
+            "timeout_seconds": "3",
         }
 
     jdbc_parts = _parse_jdbc_url(connector_config.get("connection.url"))
@@ -263,6 +329,7 @@ def _build_sink_connection_request(
         "database": database_name,
         "username": username,
         "password": password,
+        "timeout_seconds": "3",
     }
 
 
@@ -622,130 +689,134 @@ def _build_lineage_graph(connect_url: Optional[str] = None) -> Dict[str, Any]:
         edges.append({"id": edge_id, "source": source_id, "target": target_id, "label": label})
 
     for connector_name in response.json():
-        status_resp = requests.get(f"{base_url}/connectors/{quote(connector_name, safe='')}/status", timeout=10)
-        config_resp = requests.get(f"{base_url}/connectors/{quote(connector_name, safe='')}/config", timeout=10)
+        try:
+            status_resp = requests.get(f"{base_url}/connectors/{quote(connector_name, safe='')}/status", timeout=10)
+            config_resp = requests.get(f"{base_url}/connectors/{quote(connector_name, safe='')}/config", timeout=10)
 
-        if status_resp.status_code != 200 or config_resp.status_code != 200:
-            warnings.append(f"Gagal mengambil metadata connector: {connector_name}")
-            continue
+            if status_resp.status_code != 200 or config_resp.status_code != 200:
+                warnings.append(f"Gagal mengambil metadata connector: {connector_name}")
+                continue
 
-        status_data = status_resp.json()
-        connector_config = config_resp.json()
-        connector_type = status_data.get("type", "source")
-        connector_class = str(connector_config.get("connector.class") or "")
-        db_type = _infer_connector_db_type(connector_name, connector_class, connector_config)
-        status = _normalize_connector_runtime_status(status_data)
+            status_data = status_resp.json()
+            connector_config = config_resp.json()
+            connector_type = status_data.get("type", "source")
+            connector_class = str(connector_config.get("connector.class") or "")
+            db_type = _infer_connector_db_type(connector_name, connector_class, connector_config)
+            status = _normalize_connector_runtime_status(status_data)
 
-        if connector_type == "source":
-            source_topics = _extract_source_topics(db_type, connector_config)
-            for item in source_topics:
-                topic_name = str(item.get("topic") or "").strip()
-                if not topic_name:
-                    continue
+            if connector_type == "source":
+                source_topics = _extract_source_topics(db_type, connector_config)
+                for item in source_topics:
+                    topic_name = str(item.get("topic") or "").strip()
+                    if not topic_name:
+                        continue
 
-                table_meta = _parse_table_identifier(db_type, item.get("table_identifier"), item.get("database"))
-                source_connection = _build_source_connection_request(db_type, connector_config, table_meta)
-                columns = _safe_fetch_columns(source_connection, table_meta.get("schema"), table_meta.get("table"))
+                    table_meta = _parse_table_identifier(db_type, item.get("table_identifier"), item.get("database"))
+                    source_connection = _build_source_connection_request(db_type, connector_config, table_meta)
+                    columns = _safe_fetch_columns(source_connection, table_meta.get("schema"), table_meta.get("table"))
 
-                source_node_id = f"source:{db_type}:{table_meta.get('database') or 'unknown'}:{table_meta.get('schema') or '-'}:{table_meta.get('table') or connector_name}"
-                topic_node_id = f"topic:{topic_name}"
+                    source_node_id = f"source:{db_type}:{table_meta.get('database') or 'unknown'}:{table_meta.get('schema') or '-'}:{table_meta.get('table') or connector_name}"
+                    topic_node_id = f"topic:{topic_name}"
 
-                upsert_node(
-                    {
-                        "id": source_node_id,
-                        "layer": "source",
-                        "kind": "table",
-                        "label": table_meta.get("table") or connector_name,
-                        "database": table_meta.get("database"),
-                        "schema": table_meta.get("schema"),
-                        "table": table_meta.get("table"),
-                        "dbType": db_type,
-                        "connectorNames": [connector_name],
-                        "statuses": [status],
-                        "columns": columns[:8],
-                    }
-                )
-                upsert_node(
-                    {
-                        "id": topic_node_id,
-                        "layer": "topic",
-                        "kind": "topic",
-                        "label": topic_name,
-                        "topic": topic_name,
-                        "connectorNames": [connector_name],
-                        "statuses": [status],
-                        "columns": columns[:8],
-                    }
-                )
-                add_edge(source_node_id, topic_node_id, connector_name)
-                pipelines.append(
-                    {
-                        "sourceConnector": connector_name,
-                        "sourceTable": table_meta,
-                        "topic": topic_name,
-                        "status": status,
-                    }
-                )
-        elif connector_type == "sink":
-            sink_targets = _extract_sink_targets(connector_config)
-            sink_connection = _build_sink_connection_request(db_type, connector_config)
-            sink_database = (
-                (sink_connection or {}).get("database")
-                or _parse_jdbc_url(connector_config.get("connection.url")).get("database")
-            )
-
-            for item in sink_targets:
-                topic_name = str(item.get("topic") or "").strip()
-                if not topic_name:
-                    continue
-
-                columns = _safe_fetch_columns(
-                    sink_connection, item.get("schema"), item.get("table")
+                    upsert_node(
+                        {
+                            "id": source_node_id,
+                            "layer": "source",
+                            "kind": "table",
+                            "label": table_meta.get("table") or connector_name,
+                            "database": table_meta.get("database"),
+                            "schema": table_meta.get("schema"),
+                            "table": table_meta.get("table"),
+                            "dbType": db_type,
+                            "connectorNames": [connector_name],
+                            "statuses": [status],
+                            "columns": columns[:8],
+                        }
+                    )
+                    upsert_node(
+                        {
+                            "id": topic_node_id,
+                            "layer": "topic",
+                            "kind": "topic",
+                            "label": topic_name,
+                            "topic": topic_name,
+                            "connectorNames": [connector_name],
+                            "statuses": [status],
+                            "columns": columns[:8],
+                        }
+                    )
+                    add_edge(source_node_id, topic_node_id, connector_name)
+                    pipelines.append(
+                        {
+                            "sourceConnector": connector_name,
+                            "sourceTable": table_meta,
+                            "topic": topic_name,
+                            "status": status,
+                        }
+                    )
+            elif connector_type == "sink":
+                sink_targets = _extract_sink_targets(connector_config)
+                sink_connection = _build_sink_connection_request(db_type, connector_config)
+                sink_database = (
+                    (sink_connection or {}).get("database")
+                    or _parse_jdbc_url(connector_config.get("connection.url")).get("database")
                 )
 
-                sink_node_id = f"sink:{db_type}:{sink_database or 'unknown'}:{item.get('schema') or '-'}:{item.get('table') or connector_name}"
-                topic_node_id = f"topic:{topic_name}"
+                for item in sink_targets:
+                    topic_name = str(item.get("topic") or "").strip()
+                    if not topic_name:
+                        continue
 
-                upsert_node(
-                    {
-                        "id": topic_node_id,
-                        "layer": "topic",
-                        "kind": "topic",
-                        "label": topic_name,
-                        "topic": topic_name,
-                        "connectorNames": [connector_name],
-                        "statuses": [status],
-                        "columns": [],
-                    }
-                )
-                upsert_node(
-                    {
-                        "id": sink_node_id,
-                        "layer": "sink",
-                        "kind": "table",
-                        "label": item.get("table") or connector_name,
-                        "database": sink_database,
-                        "schema": item.get("schema"),
-                        "table": item.get("table"),
-                        "dbType": db_type,
-                        "connectorNames": [connector_name],
-                        "statuses": [status],
-                        "columns": columns[:8],
-                    }
-                )
-                add_edge(topic_node_id, sink_node_id, connector_name)
-                pipelines.append(
-                    {
-                        "sinkConnector": connector_name,
-                        "targetTable": {
+                    columns = _safe_fetch_columns(
+                        sink_connection, item.get("schema"), item.get("table")
+                    )
+
+                    sink_node_id = f"sink:{db_type}:{sink_database or 'unknown'}:{item.get('schema') or '-'}:{item.get('table') or connector_name}"
+                    topic_node_id = f"topic:{topic_name}"
+
+                    upsert_node(
+                        {
+                            "id": topic_node_id,
+                            "layer": "topic",
+                            "kind": "topic",
+                            "label": topic_name,
+                            "topic": topic_name,
+                            "connectorNames": [connector_name],
+                            "statuses": [status],
+                            "columns": [],
+                        }
+                    )
+                    upsert_node(
+                        {
+                            "id": sink_node_id,
+                            "layer": "sink",
+                            "kind": "table",
+                            "label": item.get("table") or connector_name,
                             "database": sink_database,
                             "schema": item.get("schema"),
                             "table": item.get("table"),
-                        },
-                        "topic": topic_name,
-                        "status": status,
-                    }
-                )
+                            "dbType": db_type,
+                            "connectorNames": [connector_name],
+                            "statuses": [status],
+                            "columns": columns[:8],
+                        }
+                    )
+                    add_edge(topic_node_id, sink_node_id, connector_name)
+                    pipelines.append(
+                        {
+                            "sinkConnector": connector_name,
+                            "targetTable": {
+                                "database": sink_database,
+                                "schema": item.get("schema"),
+                                "table": item.get("table"),
+                            },
+                            "topic": topic_name,
+                            "status": status,
+                        }
+                    )
+        except Exception as exc:
+            warnings.append(f"Gagal membangun lineage connector {connector_name}: {exc}")
+            continue
 
     return {
         "generatedAt": datetime.utcnow().isoformat() + "Z",
@@ -836,6 +907,7 @@ def _infer_connector_db_type(name: str, connector_class: str, connector_config: 
     connection_driver = str(connector_config.get("connection.driver") or "").lower()
     hibernate_dialect = str(connector_config.get("hibernate.dialect") or "").lower()
     database_include_list = str(connector_config.get("database.include.list") or "").lower()
+    connector_hint_space = " ".join([lower_class, connection_url, connection_driver, hibernate_dialect])
 
     search_space = " ".join(
         [
@@ -850,18 +922,28 @@ def _infer_connector_db_type(name: str, connector_class: str, connector_config: 
 
     if "mirror" in lower_class:
         return "Kafka"
+    if "sqlserver" in connector_hint_space or "sql server" in connector_hint_space or "mssql" in connector_hint_space:
+        return "SQL Server"
+    if "oracle" in connector_hint_space:
+        return "Oracle"
+    if "postgresql" in connector_hint_space or "postgres" in connector_hint_space or "citus" in connector_hint_space:
+        return "PostgreSQL"
+    if "mariadb" in connector_hint_space:
+        return "MariaDB"
+    if "mysql" in connector_hint_space:
+        return "MySQL"
     if "mariadb" in search_space:
         return "MariaDB"
     if "citus" in search_space:
         return "PostgreSQL"
     if "postgres" in search_space or "postgresql" in search_space:
         return "PostgreSQL"
-    if "mysql" in search_space:
-        return "MySQL"
     if "mssql" in search_space or "sqlserver" in search_space or "sql server" in search_space:
         return "SQL Server"
     if "oracle" in search_space:
         return "Oracle"
+    if "mysql" in search_space:
+        return "MySQL"
     if "clickhouse" in search_space:
         return "ClickHouse"
     if "mongo" in search_space:

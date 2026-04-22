@@ -287,18 +287,34 @@ export function LineageGraphNew() {
   const fetchGraph = async () => {
     setLoading(true);
     setError(null);
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 15000);
 
     try {
-      const response = await fetch(apiUrl("/lineage/graph"));
+      const response = await fetch(apiUrl("/lineage/graph"), { signal: controller.signal });
       if (!response.ok) {
-        throw new Error("Gagal mengambil graph lineage dari backend");
+        let errorMessage = "Gagal mengambil graph lineage dari backend";
+        try {
+          const errorPayload = (await response.json()) as { detail?: string };
+          if (errorPayload?.detail) {
+            errorMessage = `${errorMessage}: ${errorPayload.detail}`;
+          }
+        } catch {
+          // Ignore invalid error payloads and use the default message.
+        }
+        throw new Error(errorMessage);
       }
 
       const data = (await response.json()) as LineageGraphResponse;
       setGraph(data);
     } catch (caughtError) {
-      setError(caughtError instanceof Error ? caughtError.message : "Terjadi kesalahan saat memuat lineage");
+      if (caughtError instanceof DOMException && caughtError.name === "AbortError") {
+        setError("Permintaan lineage timeout setelah 15 detik. Cek proxy frontend atau backend metadata connector.");
+      } else {
+        setError(caughtError instanceof Error ? caughtError.message : "Terjadi kesalahan saat memuat lineage");
+      }
     } finally {
+      window.clearTimeout(timeoutId);
       setLoading(false);
     }
   };

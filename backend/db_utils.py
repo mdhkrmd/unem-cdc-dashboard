@@ -90,39 +90,54 @@ def get_connection(config: Dict[str, Any]):
     database = str(config.get("database") or "")
     username = str(config.get("username") or "")
     password = str(config.get("password") or "")
+    timeout_raw = str(config.get("timeout_seconds") or "").strip()
+    timeout_seconds = int(timeout_raw) if timeout_raw.isdigit() else None
 
     if db_type == "PostgreSQL":
-        return psycopg2.connect(
-            host=host,
-            port=port,
-            dbname=database,
-            user=username,
-            password=password,
-        )
+        connect_args = {
+            "host": host,
+            "port": port,
+            "dbname": database,
+            "user": username,
+            "password": password,
+        }
+        if timeout_seconds is not None:
+            connect_args["connect_timeout"] = timeout_seconds
+        return psycopg2.connect(**connect_args)
     elif db_type == "MySQL":
-        return mysql.connector.connect(
-            host=host,
-            port=port,
-            database=database,
-            user=username,
-            password=password,
-        )
+        connect_args = {
+            "host": host,
+            "port": port,
+            "database": database,
+            "user": username,
+            "password": password,
+        }
+        if timeout_seconds is not None:
+            connect_args["connection_timeout"] = timeout_seconds
+        return mysql.connector.connect(**connect_args)
     elif db_type == "MariaDB":
-        return mysql.connector.connect(
-            host=host,
-            port=port,
-            database=database,
-            user=username,
-            password=password,
-        )
+        connect_args = {
+            "host": host,
+            "port": port,
+            "database": database,
+            "user": username,
+            "password": password,
+        }
+        if timeout_seconds is not None:
+            connect_args["connection_timeout"] = timeout_seconds
+        return mysql.connector.connect(**connect_args)
     elif db_type == "SQL Server":
-        return pymssql.connect(
-            server=host,
-            port=port,
-            database=database,
-            user=username,
-            password=password,
-        )
+        connect_args = {
+            "server": host,
+            "port": port,
+            "database": database,
+            "user": username,
+            "password": password,
+        }
+        if timeout_seconds is not None:
+            connect_args["login_timeout"] = timeout_seconds
+            connect_args["timeout"] = timeout_seconds
+        return pymssql.connect(**connect_args)
     elif db_type == "Oracle":
         try:
             oracledb = importlib.import_module("oracledb")
@@ -132,7 +147,10 @@ def get_connection(config: Dict[str, Any]):
             )
 
         dsn = f"{host}:{port}/{database}"
-        return oracledb.connect(user=username, password=password, dsn=dsn)
+        connect_args = {"user": username, "password": password, "dsn": dsn}
+        if timeout_seconds is not None:
+            connect_args["tcp_connect_timeout"] = timeout_seconds
+        return oracledb.connect(**connect_args)
     elif db_type == "ClickHouse":
         try:
             clickhouse_connect = importlib.import_module("clickhouse_connect")
@@ -141,13 +159,17 @@ def get_connection(config: Dict[str, Any]):
                 "ClickHouse driver belum terpasang. Install package 'clickhouse-connect' di backend."
             )
 
-        return clickhouse_connect.get_client(
-            host=host,
-            port=int(port),
-            username=username,
-            password=password,
-            database=database,
-        )
+        connect_args = {
+            "host": host,
+            "port": int(port),
+            "username": username,
+            "password": password,
+            "database": database,
+        }
+        if timeout_seconds is not None:
+            connect_args["connect_timeout"] = timeout_seconds
+            connect_args["send_receive_timeout"] = timeout_seconds
+        return clickhouse_connect.get_client(**connect_args)
     else:
         raise ValueError(f"Unsupported database type: {db_type}")
 
