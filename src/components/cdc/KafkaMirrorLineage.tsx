@@ -235,7 +235,7 @@ export function KafkaMirrorLineage() {
         badges: [activePipeline.sourceCluster.bootstrapServers],
         x: 24,
         y: 24,
-        width: 180,
+        width: 168,
         minHeight: 112,
         accent: "neutral",
       },
@@ -244,9 +244,9 @@ export function KafkaMirrorLineage() {
         title: "Source Topic",
         subtitle: activePipeline.sourceTopic.name,
         badges: [activePipeline.sourceCluster.alias, shortenBootstrap(activePipeline.sourceCluster.bootstrapServers)],
-        x: 220,
+        x: 250,
         y: 24,
-        width: 260,
+        width: 240,
         minHeight: 112,
         accent: "neutral",
       },
@@ -259,9 +259,9 @@ export function KafkaMirrorLineage() {
           activePipeline.mode === "regex" ? "Regex" : "Topics",
           activePipeline.replicationPolicy.split(".").slice(-1)[0],
         ],
-        x: 500,
+        x: 560,
         y: 24,
-        width: 220,
+        width: 208,
         minHeight: 112,
         accent: "primary",
       },
@@ -270,9 +270,9 @@ export function KafkaMirrorLineage() {
         title: "Target Topic",
         subtitle: activePipeline.targetTopic.name,
         badges: [activePipeline.targetCluster.alias, shortenBootstrap(activePipeline.targetCluster.bootstrapServers)],
-        x: 760,
+        x: 840,
         y: 24,
-        width: 260,
+        width: 240,
         minHeight: 112,
         accent: "neutral",
       },
@@ -281,9 +281,9 @@ export function KafkaMirrorLineage() {
         title: "Sink Cluster",
         subtitle: activePipeline.targetCluster.alias,
         badges: [activePipeline.targetCluster.bootstrapServers],
-        x: 1040,
+        x: 1120,
         y: 24,
-        width: 180,
+        width: 168,
         minHeight: 112,
         accent: "neutral",
       },
@@ -339,17 +339,6 @@ export function KafkaMirrorLineage() {
 
   return (
     <section className="space-y-6">
-      <style>{`
-        @keyframes mirror-dash-flow {
-          from {
-            background-position: 0 0;
-          }
-          to {
-            background-position: 44px 0;
-          }
-        }
-      `}</style>
-
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="space-y-2">
           <div className="flex items-center gap-2">
@@ -499,12 +488,18 @@ export function KafkaMirrorLineage() {
                 className="relative min-w-[1260px] rounded-3xl border border-border bg-[radial-gradient(circle_at_top,_rgba(59,130,246,0.07),_transparent_35%),linear-gradient(180deg,rgba(248,250,252,0.55),rgba(248,250,252,0.15))] p-4 dark:bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.12),_transparent_35%),linear-gradient(180deg,rgba(15,23,42,0.65),rgba(15,23,42,0.35))]"
                 style={{ height: 286 }}
               >
-                <svg className="pointer-events-none absolute inset-0 z-[1] h-full w-full" aria-hidden="true">
+                <svg className="pointer-events-none absolute inset-0 z-[8] h-full w-full overflow-visible" aria-hidden="true">
                   <defs>
                     <linearGradient id="mirror-edge" x1="0%" x2="100%" y1="0%" y2="0%">
-                      <stop offset="0%" stopColor="rgb(248 113 113 / 0.85)" />
-                      <stop offset="50%" stopColor="rgb(249 115 22 / 0.85)" />
-                      <stop offset="100%" stopColor="rgb(56 189 248 / 0.85)" />
+                      <stop offset="0%" stopColor="rgb(248 113 113 / 0.88)" />
+                      <stop offset="50%" stopColor="rgb(249 115 22 / 0.88)" />
+                      <stop offset="100%" stopColor="rgb(56 189 248 / 0.88)" />
+                    </linearGradient>
+                    <linearGradient id="mirror-edge-motion" x1="0%" x2="100%" y1="0%" y2="0%">
+                      <stop offset="0%" stopColor="rgb(254 202 202 / 0.98)" />
+                      <stop offset="35%" stopColor="rgb(254 215 170 / 0.98)" />
+                      <stop offset="70%" stopColor="rgb(125 211 252 / 0.98)" />
+                      <stop offset="100%" stopColor="rgb(186 230 253 / 0.98)" />
                     </linearGradient>
                   </defs>
                   {graphEdges.map((edge) => {
@@ -513,13 +508,13 @@ export function KafkaMirrorLineage() {
 
                     if (!source || !target) return null;
 
+                    const isHighlighted = highlightedEdgeIds.has(edge.id);
                     const startX = source.x + source.width;
                     const startY = source.y + source.minHeight / 2;
                     const endX = target.x;
                     const endY = target.y + target.minHeight / 2;
-                    const curveX = (endX - startX) * 0.42;
+                    const curveX = Math.max(36, (endX - startX) * 0.4);
                     const path = `M ${startX} ${startY} C ${startX + curveX} ${startY}, ${endX - curveX} ${endY}, ${endX} ${endY}`;
-                    const isHighlighted = highlightedEdgeIds.has(edge.id);
 
                     return (
                       <g key={edge.id}>
@@ -528,15 +523,15 @@ export function KafkaMirrorLineage() {
                           fill="none"
                           stroke="url(#mirror-edge)"
                           strokeWidth={isHighlighted ? "4.5" : "3"}
-                          strokeOpacity={selectedNode ? (isHighlighted ? 1 : 0.18) : 1}
+                          strokeOpacity={selectedNode ? (isHighlighted ? 1 : 0.2) : 1}
                           strokeLinecap="round"
                         />
                         <path
                           d={path}
                           fill="none"
-                          stroke="rgb(255 255 255 / 0.88)"
-                          strokeWidth={isHighlighted ? "2.2" : "1.5"}
-                          strokeOpacity={selectedNode ? (isHighlighted ? 0.95 : 0.28) : 0.7}
+                          stroke="url(#mirror-edge-motion)"
+                          strokeWidth={isHighlighted ? "2.4" : "1.65"}
+                          strokeOpacity={selectedNode ? (isHighlighted ? 1 : 0.32) : 0.85}
                           strokeLinecap="round"
                           strokeDasharray="10 12"
                         >
