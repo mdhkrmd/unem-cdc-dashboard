@@ -8,7 +8,7 @@
     "description": "Sink Kafka managed via http://76.13.192.106:18083",
     "isActive": true,
     "createdAt": "2026-04-21T15:23:30.992808+00:00",
-    "updatedAt": "2026-04-22T02:11:22.812873+00:00"
+    "updatedAt": "2026-04-22T02:30:06.705694+00:00"
   },
   {
     "id": "c6871afcfd06441d9c38b45066281a36",
@@ -19,6 +19,6 @@
     "description": "Sink Kafka managed via http://76.13.192.106:18083",
     "isActive": true,
     "createdAt": "2026-04-21T16:32:40.948475+00:00",
-    "updatedAt": "2026-04-22T02:11:22.812889+00:00"
+    "updatedAt": "2026-04-22T02:30:06.705709+00:00"
   }
 ]
