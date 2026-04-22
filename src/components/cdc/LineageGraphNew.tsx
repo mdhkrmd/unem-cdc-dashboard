@@ -25,7 +25,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiUrl } from "@/lib/api";
+import { KafkaMirrorLineage } from "@/components/cdc/KafkaMirrorLineage";
 
 type LineageLayer = "source" | "topic" | "sink";
 
@@ -561,7 +563,7 @@ export function LineageGraphNew() {
   const activeStory = topicStories[topicPage] || null;
 
   return (
-    <section className="space-y-6">
+    <Tabs defaultValue="database" className="space-y-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="space-y-2">
           <div className="flex items-center gap-2">
@@ -569,8 +571,9 @@ export function LineageGraphNew() {
             <h2 className="text-2xl font-semibold tracking-tight text-foreground">Data Lineage New</h2>
           </div>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            Visualisasi data lineage dari connector aktif. Halaman ini dibangun khusus untuk
-            menggambarkan alur source table ke Kafka topic lalu bercabang ke sink table.
+            Visualisasi data lineage dari connector aktif. Mode database tetap menampilkan alur
+            source table ke Kafka topic lalu bercabang ke sink table, sementara mode Kafka Mirror
+            menampilkan replikasi topic antar cluster.
           </p>
         </div>
 
@@ -579,6 +582,13 @@ export function LineageGraphNew() {
           Refresh Graph
         </Button>
       </div>
+
+      <TabsList className="grid w-full max-w-[420px] grid-cols-2">
+        <TabsTrigger value="database">Database CDC</TabsTrigger>
+        <TabsTrigger value="mirror">Kafka Mirror</TabsTrigger>
+      </TabsList>
+
+      <TabsContent value="database" className="mt-0 space-y-6">
 
       {filteredGraph ? (
         <div className="grid gap-4 md:grid-cols-4">
@@ -861,6 +871,23 @@ export function LineageGraphNew() {
                             strokeOpacity={selectedNode ? (highlightedEdgeIds.has(edge.id) ? 1 : 0.18) : 1}
                             strokeLinecap="round"
                           />
+                          <path
+                            d={path}
+                            fill="none"
+                            stroke="rgb(255 255 255 / 0.88)"
+                            strokeWidth={highlightedEdgeIds.has(edge.id) ? "2.2" : "1.5"}
+                            strokeOpacity={selectedNode ? (highlightedEdgeIds.has(edge.id) ? 0.95 : 0.28) : 0.7}
+                            strokeLinecap="round"
+                            strokeDasharray="10 12"
+                          >
+                            <animate
+                              attributeName="stroke-dashoffset"
+                              from="44"
+                              to="0"
+                              dur={selectedNode ? (highlightedEdgeIds.has(edge.id) ? "1.1s" : "1.9s") : "1.5s"}
+                              repeatCount="indefinite"
+                            />
+                          </path>
                           {edge.label ? (
                             <text
                               x={(startX + endX) / 2}
@@ -1236,6 +1263,11 @@ export function LineageGraphNew() {
           </div>
         </div>
       </div>
-    </section>
+      </TabsContent>
+
+      <TabsContent value="mirror" className="mt-0">
+        <KafkaMirrorLineage />
+      </TabsContent>
+    </Tabs>
   );
 }

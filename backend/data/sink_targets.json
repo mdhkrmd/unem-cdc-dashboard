@@ -1,2 +1,24 @@
 [
+  {
+    "id": "679b0856217c4229832bd81585047856",
+    "name": "oracle-mirror-kafka",
+    "deploymentMode": "managed_connect",
+    "connectUrl": "http://76.13.192.106:18083",
+    "bootstrapServers": "76.13.192.106:29092",
+    "description": "Sink Kafka managed via http://76.13.192.106:18083",
+    "isActive": true,
+    "createdAt": "2026-04-21T15:23:30.992808+00:00",
+    "updatedAt": "2026-04-22T02:11:22.812873+00:00"
+  },
+  {
+    "id": "c6871afcfd06441d9c38b45066281a36",
+    "name": "oracle-flat-mirror-kafka",
+    "deploymentMode": "managed_connect",
+    "connectUrl": "http://76.13.192.106:18083",
+    "bootstrapServers": "76.13.192.106:29092",
+    "description": "Sink Kafka managed via http://76.13.192.106:18083",
+    "isActive": true,
+    "createdAt": "2026-04-21T16:32:40.948475+00:00",
+    "updatedAt": "2026-04-22T02:11:22.812889+00:00"
+  }
 ]

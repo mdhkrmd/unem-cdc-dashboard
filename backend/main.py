@@ -195,11 +195,21 @@ def _build_source_connection_request(
     if not (host and port and username):
         return None
 
-    database_name = (
-        table_meta.get("database")
-        or str(connector_config.get("database.dbname") or "").strip()
-        or (_split_csv(connector_config.get("database.include.list"))[0] if _split_csv(connector_config.get("database.include.list")) else "")
-    )
+    if (db_type or "").lower() == "oracle":
+        database_name = (
+            str(connector_config.get("database.pdb.name") or "").strip()
+            or str(connector_config.get("database.dbname") or "").strip()
+        )
+    else:
+        database_name = (
+            table_meta.get("database")
+            or str(connector_config.get("database.dbname") or "").strip()
+            or (
+                _split_csv(connector_config.get("database.include.list"))[0]
+                if _split_csv(connector_config.get("database.include.list"))
+                else ""
+            )
+        )
 
     if not database_name:
         return None
@@ -418,6 +428,152 @@ def _extract_sink_targets(connector_config: Dict[str, Any]) -> List[Dict[str, Op
         )
 
     return result
+
+
+def _build_mirror_lineage_graph(connect_url: Optional[str] = None) -> Dict[str, Any]:
+    import requests
+
+    pipelines: List[Dict[str, Any]] = []
+    warnings: List[str] = []
+    cluster_keys = set()
+    connector_count = 0
+    topic_pairs = set()
+
+    connect_urls: List[str] = []
+    if connect_url and connect_url.strip():
+        connect_urls.append(_kafka_connect_base_url(connect_url))
+    else:
+        sink_targets = [
+            item for item in list_sink_targets()
+            if (item.get("deploymentMode") or "managed_connect") == "managed_connect" and (item.get("connectUrl") or "").strip()
+        ]
+        connect_urls.extend(
+            [
+                _kafka_connect_base_url(str(item.get("connectUrl") or "").strip())
+                for item in sink_targets
+            ]
+        )
+
+        if not connect_urls:
+            connect_urls.append(_kafka_connect_base_url())
+
+    deduped_connect_urls = list(dict.fromkeys(connect_urls))
+
+    for base_url in deduped_connect_urls:
+        parsed_base_url = urlparse(base_url)
+        connect_host_port = parsed_base_url.netloc
+
+        try:
+            response = requests.get(f"{base_url}/connectors", timeout=10)
+            response.raise_for_status()
+        except Exception as exc:
+            warnings.append(f"Gagal menghubungi Kafka Connect mirror {connect_host_port}: {exc}")
+            continue
+
+        for connector_name in response.json():
+            status_resp = requests.get(f"{base_url}/connectors/{quote(connector_name, safe='')}/status", timeout=10)
+            config_resp = requests.get(f"{base_url}/connectors/{quote(connector_name, safe='')}/config", timeout=10)
+
+            if status_resp.status_code != 200 or config_resp.status_code != 200:
+                warnings.append(f"Gagal mengambil metadata connector: {connector_name} @ {connect_host_port}")
+                continue
+
+            status_data = status_resp.json()
+            connector_config = config_resp.json()
+            connector_class = str(connector_config.get("connector.class") or "")
+
+            if "mirror" not in connector_class.lower():
+                continue
+
+            connector_count += 1
+            status = _normalize_connector_runtime_status(status_data)
+            source_alias = str(connector_config.get("source.cluster.alias") or "source").strip() or "source"
+            target_alias = str(connector_config.get("target.cluster.alias") or "target").strip() or "target"
+            source_bootstrap = str(connector_config.get("source.cluster.bootstrap.servers") or "").strip()
+            target_bootstrap = str(connector_config.get("target.cluster.bootstrap.servers") or "").strip()
+            replication_policy = (
+                str(connector_config.get("replication.policy.class") or "").strip()
+                or "org.apache.kafka.connect.mirror.IdentityReplicationPolicy"
+            )
+            topic_names = _split_topic_list(connector_config.get("topics"))
+            topics_regex = str(connector_config.get("topics.regex") or "").strip()
+
+            if not topic_names and topics_regex:
+                pipelines.append(
+                    {
+                        "connectorName": connector_name,
+                        "status": status,
+                        "connectEndpoint": connect_host_port,
+                        "sourceCluster": {
+                            "alias": source_alias,
+                            "bootstrapServers": source_bootstrap,
+                        },
+                        "targetCluster": {
+                            "alias": target_alias,
+                            "bootstrapServers": target_bootstrap,
+                        },
+                        "sourceTopic": {
+                            "name": topics_regex,
+                            "clusterAlias": source_alias,
+                            "bootstrapServers": source_bootstrap,
+                        },
+                        "targetTopic": {
+                            "name": topics_regex,
+                            "clusterAlias": target_alias,
+                            "bootstrapServers": target_bootstrap,
+                        },
+                        "replicationPolicy": replication_policy,
+                        "mode": "regex",
+                    }
+                )
+                cluster_keys.add((source_alias, source_bootstrap))
+                cluster_keys.add((target_alias, target_bootstrap))
+                topic_pairs.add((source_alias, topics_regex, target_alias, topics_regex))
+                continue
+
+            for topic_name in topic_names:
+                pipelines.append(
+                    {
+                        "connectorName": connector_name,
+                        "status": status,
+                        "connectEndpoint": connect_host_port,
+                        "sourceCluster": {
+                            "alias": source_alias,
+                            "bootstrapServers": source_bootstrap,
+                        },
+                        "targetCluster": {
+                            "alias": target_alias,
+                            "bootstrapServers": target_bootstrap,
+                        },
+                        "sourceTopic": {
+                            "name": topic_name,
+                            "clusterAlias": source_alias,
+                            "bootstrapServers": source_bootstrap,
+                        },
+                        "targetTopic": {
+                            "name": topic_name,
+                            "clusterAlias": target_alias,
+                            "bootstrapServers": target_bootstrap,
+                        },
+                        "replicationPolicy": replication_policy,
+                        "mode": "topics",
+                    }
+                )
+                cluster_keys.add((source_alias, source_bootstrap))
+                cluster_keys.add((target_alias, target_bootstrap))
+                topic_pairs.add((source_alias, topic_name, target_alias, topic_name))
+
+    return {
+        "generatedAt": datetime.utcnow().isoformat() + "Z",
+        "connectHostPort": ", ".join(urlparse(url).netloc for url in deduped_connect_urls),
+        "pipelines": pipelines,
+        "warnings": warnings,
+        "stats": {
+            "clusters": len(cluster_keys),
+            "mirrorConnectors": connector_count,
+            "topicFlows": len(topic_pairs),
+        },
+    }
 
 
 def _build_lineage_graph(connect_url: Optional[str] = None) -> Dict[str, Any]:
@@ -646,7 +802,11 @@ def _build_topic_details(topic_name: str, connect_url: Optional[str] = None) -> 
         fields = []
 
     if not fields:
-        fallback_columns = topic_node.get("columns") or []
+        fallback_columns = (
+            topic_node.get("columns")
+            or next((node.get("columns") or [] for node in upstream_nodes if node.get("columns")), [])
+            or next((node.get("columns") or [] for node in downstream_nodes if node.get("columns")), [])
+        )
         fields = [{"name": column, "type": "unknown"} for column in fallback_columns]
         schema_source = "connector_columns"
 
@@ -994,6 +1154,16 @@ def get_connectors(connect_url: Optional[str] = None):
 def get_lineage_graph(connect_url: Optional[str] = None):
     try:
         return _build_lineage_graph(connect_url)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/lineage/mirror-graph")
+def get_mirror_lineage_graph(connect_url: Optional[str] = None):
+    try:
+        return _build_mirror_lineage_graph(connect_url)
     except HTTPException:
         raise
     except Exception as e:
