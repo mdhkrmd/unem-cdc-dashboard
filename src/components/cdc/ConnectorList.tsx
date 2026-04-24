@@ -117,6 +117,16 @@ interface KafkaConnectorRow extends Connector {
   isVirtual?: boolean;
 }
 
+const PAGE_SIZE_OPTIONS = ["5", "10", "25", "50"] as const;
+
+const getPageRangeLabel = (totalItems: number, currentPage: number, pageSize: number) => {
+  if (totalItems === 0) return "Showing 0-0 of 0";
+
+  const start = (currentPage - 1) * pageSize + 1;
+  const end = Math.min(currentPage * pageSize, totalItems);
+  return `Showing ${start}-${end} of ${totalItems}`;
+};
+
 const migrateKafkaConnectHostPort = (hostPort: string) => {
   const trimmed = hostPort.trim();
   if (!trimmed) return DEFAULT_KAFKA_CONNECT_HOST_PORT;
@@ -190,6 +200,10 @@ export function ConnectorList() {
   const [actionLoadingKey, setActionLoadingKey] = useState<string | null>(null);
   const [addSourceTemplate, setAddSourceTemplate] = useState<"generic" | "oracle-clickhouse">("generic");
   const [addSinkTemplate, setAddSinkTemplate] = useState<"generic" | "oracle-clickhouse">("generic");
+  const [connectorPage, setConnectorPage] = useState(1);
+  const [connectorPageSize, setConnectorPageSize] = useState("10");
+  const [kafkaPage, setKafkaPage] = useState(1);
+  const [kafkaPageSize, setKafkaPageSize] = useState("10");
   const manualCopyRef = useRef<HTMLTextAreaElement | null>(null);
   const rapidRefreshRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -444,11 +458,45 @@ export function ConnectorList() {
     [connectors, connectorDbTypeFilter, connectorStatusFilter, connectorTypeFilter]
   );
 
+  const connectorTotalPages = Math.max(1, Math.ceil(filteredConnectors.length / Number(connectorPageSize)));
+  const paginatedConnectors = useMemo(() => {
+    const pageSize = Number(connectorPageSize);
+    const startIndex = (connectorPage - 1) * pageSize;
+    return filteredConnectors.slice(startIndex, startIndex + pageSize);
+  }, [connectorPage, connectorPageSize, filteredConnectors]);
+
   useEffect(() => {
     if (kafkaEndpointFilter !== "all" && !kafkaEndpointOptions.includes(kafkaEndpointFilter)) {
       setKafkaEndpointFilter("all");
     }
   }, [kafkaEndpointFilter, kafkaEndpointOptions]);
+
+  useEffect(() => {
+    setConnectorPage(1);
+  }, [connectorStatusFilter, connectorDbTypeFilter, connectorTypeFilter, connectorPageSize]);
+
+  useEffect(() => {
+    if (connectorPage > connectorTotalPages) {
+      setConnectorPage(connectorTotalPages);
+    }
+  }, [connectorPage, connectorTotalPages]);
+
+  const kafkaTotalPages = Math.max(1, Math.ceil(filteredKafkaConnectors.length / Number(kafkaPageSize)));
+  const paginatedKafkaConnectors = useMemo(() => {
+    const pageSize = Number(kafkaPageSize);
+    const startIndex = (kafkaPage - 1) * pageSize;
+    return filteredKafkaConnectors.slice(startIndex, startIndex + pageSize);
+  }, [filteredKafkaConnectors, kafkaPage, kafkaPageSize]);
+
+  useEffect(() => {
+    setKafkaPage(1);
+  }, [kafkaEndpointFilter, kafkaPageSize]);
+
+  useEffect(() => {
+    if (kafkaPage > kafkaTotalPages) {
+      setKafkaPage(kafkaTotalPages);
+    }
+  }, [kafkaPage, kafkaTotalPages]);
 
   const statusIcon = (status: string) => {
     switch (status) {
@@ -1134,7 +1182,7 @@ export function ConnectorList() {
               </TableRow>
           </TableHeader>
           <TableBody>
-            {filteredConnectors.map((connector) => (
+            {paginatedConnectors.map((connector) => (
               <TableRow key={connector.name} className="hover:bg-muted/30">
                 <TableCell className="font-mono text-sm">{connector.name}</TableCell>
                 <TableCell>
@@ -1270,6 +1318,50 @@ export function ConnectorList() {
           </TableBody>
         </Table>
       </div>
+      <div className="mt-3 flex flex-col gap-3 rounded-md border border-border/70 bg-muted/10 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>{getPageRangeLabel(filteredConnectors.length, connectorPage, Number(connectorPageSize))}</span>
+          <span className="hidden sm:inline">|</span>
+          <span>Total pages: {connectorTotalPages}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">Rows per page</span>
+            <Select value={connectorPageSize} onValueChange={setConnectorPageSize}>
+              <SelectTrigger className="h-8 w-[88px] bg-background text-xs">
+                <SelectValue placeholder="10" />
+              </SelectTrigger>
+              <SelectContent>
+                {PAGE_SIZE_OPTIONS.map((size) => (
+                  <SelectItem key={`connector-page-size-${size}`} value={size}>
+                    {size}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 px-3 text-xs"
+            onClick={() => setConnectorPage((page) => Math.max(1, page - 1))}
+            disabled={connectorPage <= 1}
+          >
+            Previous
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 px-3 text-xs"
+            onClick={() => setConnectorPage((page) => Math.min(connectorTotalPages, page + 1))}
+            disabled={connectorPage >= connectorTotalPages}
+          >
+            Next
+          </Button>
+        </div>
+      </div>
       <div className="mt-8">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -1353,7 +1445,7 @@ export function ConnectorList() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredKafkaConnectors.map((connector) => {
+              {paginatedKafkaConnectors.map((connector) => {
                 const rowConnectHostPort = connector.connectHostPort;
 
                 return (
@@ -1509,6 +1601,50 @@ export function ConnectorList() {
               })}
             </TableBody>
           </Table>
+        </div>
+        <div className="mt-3 flex flex-col gap-3 rounded-md border border-border/70 bg-muted/10 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span>{getPageRangeLabel(filteredKafkaConnectors.length, kafkaPage, Number(kafkaPageSize))}</span>
+            <span className="hidden sm:inline">|</span>
+            <span>Total pages: {kafkaTotalPages}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">Rows per page</span>
+              <Select value={kafkaPageSize} onValueChange={setKafkaPageSize}>
+                <SelectTrigger className="h-8 w-[88px] bg-background text-xs">
+                  <SelectValue placeholder="10" />
+                </SelectTrigger>
+                <SelectContent>
+                  {PAGE_SIZE_OPTIONS.map((size) => (
+                    <SelectItem key={`kafka-page-size-${size}`} value={size}>
+                      {size}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 px-3 text-xs"
+              onClick={() => setKafkaPage((page) => Math.max(1, page - 1))}
+              disabled={kafkaPage <= 1}
+            >
+              Previous
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 px-3 text-xs"
+              onClick={() => setKafkaPage((page) => Math.min(kafkaTotalPages, page + 1))}
+              disabled={kafkaPage >= kafkaTotalPages}
+            >
+              Next
+            </Button>
+          </div>
         </div>
       </div>
 

@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     environment:
-      KAFKA_CONNECT_URL: ${KAFKA_CONNECT_URL:-http://76.13.198.32:8083}
+      KAFKA_CONNECT_URL: ${KAFKA_CONNECT_URL:-http://76.13.192.106:8083}
     restart: unless-stopped
 
   frontend:

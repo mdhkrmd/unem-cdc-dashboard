@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Header } from "@/components/cdc/Header";
 import { ConnectorList } from "@/components/cdc/ConnectorList";
+import { DashboardOverviewCard } from "@/components/cdc/DashboardOverviewCard";
 import { DatabaseConnection } from "@/components/cdc/DatabaseConnection";
 import { DataTableSection } from "@/components/cdc/DataTableSection";
 import { QueryExecutor } from "@/components/cdc/QueryExecutor";
@@ -16,7 +17,8 @@ const Index = () => {
       <Header />
 
       <main className="container mx-auto max-w-7xl space-y-10 px-6 py-8">
-        {/* Section 1: Connector List */}
+        <DashboardOverviewCard />
+
         <ConnectorList />
 
         <Separator />
