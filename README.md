@@ -3,13 +3,13 @@
 ## 1. Build dan push image web
 
 ```sh
-cd "/home/andhika/Python/Data Engineering/indonesian-greeting-bot"
+cd "/home/andhika/Python/Data Engineering/unem-cdc-dashboard"
 
-docker build -f backend/Dockerfile -t docker.io/mdhkrmd008/indonesian-greeting-bot-backend:latest .
-docker push docker.io/mdhkrmd008/indonesian-greeting-bot-backend:latest
+docker build -f backend/Dockerfile -t docker.io/mdhkrmd008/unem-cdc-dashboard-backend:latest .
+docker push docker.io/mdhkrmd008/unem-cdc-dashboard-backend:latest
 
-docker build -f frontend.Dockerfile -t docker.io/mdhkrmd008/indonesian-greeting-bot-frontend:latest .
-docker push docker.io/mdhkrmd008/indonesian-greeting-bot-frontend:latest
+docker build -f frontend.Dockerfile -t docker.io/mdhkrmd008/unem-cdc-dashboard-frontend:latest .
+docker push docker.io/mdhkrmd008/unem-cdc-dashboard-frontend:latest
 ```
 
 Lanjut ke tahap berikutnya setelah kedua image berhasil di-push.
@@ -52,9 +52,9 @@ kubectl apply -f "03-ingress.yaml"
 ## 6. Verifikasi web
 
 ```sh
-kubectl get pods -n indonesian-greeting-bot
-kubectl get svc -n indonesian-greeting-bot
-kubectl get ingress -n indonesian-greeting-bot
+kubectl get pods -n unem-cdc-dashboard
+kubectl get svc -n unem-cdc-dashboard
+kubectl get ingress -n unem-cdc-dashboard
 ```
 
 ## 7. Uji dari browser
