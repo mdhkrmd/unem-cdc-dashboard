@@ -1,65 +1,213 @@
-# Langkah Deploy di VPS
+# Langkah Deploy di VPS atau VM
 
-## 1. Build dan push image web
+Panduan ini ditujukan untuk menjalankan `unem-cdc-dashboard` di VPS atau VM berbasis Linux dengan Docker Compose. Bahasanya saya buat ringkas dan rapi supaya tetap nyaman diikuti, terutama kalau nanti dipakai sebagai panduan operasional.
 
-```sh
-cd "/home/andhika/Python/Data Engineering/unem-cdc-dashboard"
+Fokus utama README ini adalah **deploy web dashboard**. Jadi, asumsi dasarnya adalah endpoint Kafka Connect yang akan dipakai dashboard sudah tersedia, baik di server yang sama maupun di server lain.
 
-docker build -f backend/Dockerfile -t docker.io/mdhkrmd008/unem-cdc-dashboard-backend:latest .
-docker push docker.io/mdhkrmd008/unem-cdc-dashboard-backend:latest
+## 1. Persiapan Server
 
-docker build -f frontend.Dockerfile -t docker.io/mdhkrmd008/unem-cdc-dashboard-frontend:latest .
-docker push docker.io/mdhkrmd008/unem-cdc-dashboard-frontend:latest
-```
+Sebelum mulai, pastikan beberapa hal berikut sudah siap:
 
-Lanjut ke tahap berikutnya setelah kedua image berhasil di-push.
+1. VPS atau VM Linux sudah bisa diakses.
+2. Docker Engine sudah terpasang.
+3. Docker Compose plugin sudah terpasang.
+4. Port `8085/tcp` dibuka di firewall atau security group.
+5. Anda sudah mengetahui URL Kafka Connect yang akan dipakai dashboard, misalnya `http://<IP-KAFKA-CONNECT>:8083`.
 
-## 2. Apply CDC engine lineage di Kubernetes
+Catatan singkat:
 
-```sh
-kubectl apply -f "00-namespace.yaml"
-kubectl apply -f "02-kafka.yaml"
-kubectl apply -f "03-kconnect.yaml"
-kubectl apply -f "07-schema-registry.yaml"
-kubectl apply -f "08-kafka-ui.yaml"
-kubectl apply -f "09-ingress-public.yaml"
-```
+- Frontend dashboard akan dibuka dari port `8085`.
+- Backend tidak dibuka langsung ke publik, karena diakses lewat frontend melalui path `/api`.
 
-## 3. Verifikasi stack CDC
+## 2. Salin Project ke Server
+
+Jika project belum ada di server, clone terlebih dahulu:
 
 ```sh
-kubectl get pods -n cdc-engine-lineage
-kubectl get svc -n cdc-engine-lineage
-kubectl get ingress -n cdc-engine-lineage
+cd /opt
+git clone <url-repository> unem-cdc-dashboard
+cd unem-cdc-dashboard
 ```
 
-## 4. Uji internal Kafka Connect dari cluster
+Kalau source code sudah ada di server, cukup masuk ke folder project:
 
 ```sh
-kubectl run curltest --rm -it --image=curlimages/curl --restart=Never -n cdc-engine-lineage -- \
-  curl -s http://kconnect:8083/connectors
+cd /path/ke/unem-cdc-dashboard
 ```
 
-## 5. Deploy web app di Kubernetes
+## 3. Atur Environment
+
+Buat file `.env` di root project agar backend tahu harus mengarah ke Kafka Connect yang mana.
+
+Contoh isi `.env`:
 
 ```sh
-kubectl apply -f "00-namespace.yaml"
-kubectl apply -f "01-backend.yaml"
-kubectl apply -f "02-frontend.yaml"
-kubectl apply -f "03-ingress.yaml"
+KAFKA_CONNECT_URL=http://<IP-KAFKA-CONNECT>:8083
 ```
 
-## 6. Verifikasi web
+Penjelasan singkat:
+
+- `KAFKA_CONNECT_URL` adalah endpoint default Kafka Connect yang dipakai saat menu `Add Connector` dijalankan dari dashboard.
+- Jika nanti endpoint Kafka Connect berubah, cukup ubah nilai di `.env`, lalu jalankan ulang servicenya.
+
+## 4. Build dan Jalankan Aplikasi
+
+Setelah environment siap, jalankan:
 
 ```sh
-kubectl get pods -n unem-cdc-dashboard
-kubectl get svc -n unem-cdc-dashboard
-kubectl get ingress -n unem-cdc-dashboard
+docker compose up -d --build
 ```
 
-## 7. Uji dari browser
+Perintah ini akan:
 
-> Catatan: IP publik bisa berubah sewaktu-waktu.
+1. membangun image backend,
+2. membangun image frontend,
+3. menjalankan kedua service dalam mode background.
 
-- Web: http://indogreet-web.76.13.198.32.nip.io
-- Kafka UI: http://kafka-ui.76.13.198.32.nip.io
+## 5. Verifikasi Container
+
+Setelah proses build selesai, cek apakah service sudah berjalan:
+
+```sh
+docker compose ps
+```
+
+Kalau ingin melihat log singkat:
+
+```sh
+docker compose logs backend --tail=50
+docker compose logs frontend --tail=50
+```
+
+Kalau ada kendala saat startup, biasanya paling cepat terlihat dari log backend atau frontend.
+
+## 6. Uji Akses Dashboard
+
+Untuk pengecekan cepat dari terminal:
+
+```sh
+curl -I http://<IP-VPS-ATAU-VM>:8085
+```
+
+Kalau hasilnya normal, buka dari browser:
+
+```text
+http://<IP-VPS-ATAU-VM>:8085
+```
+
+Catatan:
+
+- Frontend akan meneruskan request API ke backend melalui konfigurasi Nginx internal.
+- Jadi, dalam deploy standar ini Anda tidak perlu membuka port backend `8000` ke publik.
+
+## 7. Verifikasi Koneksi ke Kafka Connect
+
+Walaupun dashboard sudah terbuka, tetap penting untuk memastikan backend bisa menjangkau Kafka Connect yang Anda set di `.env`.
+
+Beberapa hal yang perlu dicek:
+
+1. URL Kafka Connect benar.
+2. Port Kafka Connect bisa diakses dari server dashboard.
+3. Tidak ada firewall internal yang memblokir koneksi.
+
+Kalau di dashboard daftar connector kosong atau gagal membuat connector baru, biasanya langkah ini yang perlu dicek lebih dulu.
+
+## 8. Update Aplikasi
+
+Kalau nanti ada perubahan code dan Anda ingin deploy ulang versi terbaru, langkah amannya seperti ini:
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+Pendekatan ini cukup praktis karena:
+
+- container lama akan diperbarui,
+- image akan dibangun ulang,
+- service tetap memakai pola deploy yang sama.
+
+## 9. Restart, Stop, dan Hapus Service
+
+Perintah yang paling sering dipakai:
+
+```sh
+# restart service
+docker compose restart
+
+# stop service tanpa menghapus container
+docker compose stop
+
+# stop dan hapus container
+docker compose down
+```
+
+Kalau Anda hanya ingin refresh setelah ubah `.env`, biasanya `docker compose up -d --build` sudah cukup.
+
+## 10. Jika Ingin Memakai Domain atau Reverse Proxy
+
+Kalau dashboard nanti ingin diakses lewat domain, alurnya tetap sederhana:
+
+1. arahkan domain ke IP VPS atau VM,
+2. pasang reverse proxy di depan service ini,
+3. forward request ke `http://127.0.0.1:8085` atau ke port yang Anda expose.
+
+Dengan pola ini:
+
+- sertifikat TLS lebih mudah diatur,
+- akses user jadi lebih rapi,
+- port internal tidak perlu banyak dibuka ke publik.
+
+## 11. Opsi Tambahan: Menjalankan Kafka dan Kafka Connect di VM yang Sama
+
+Repo ini juga menyediakan file `docker-compose.connect.yml`. File ini bisa dipakai kalau Anda ingin menyalakan environment Kafka dan Kafka Connect langsung di VM yang sama.
+
+Tetapi ada satu catatan penting:
+
+- pada file tersebut, nilai `KAFKA_ADVERTISED_LISTENERS` masih memakai contoh IP tertentu,
+- jadi sebelum dijalankan, Anda perlu menyesuaikannya dulu dengan IP atau hostname server Anda.
+
+Setelah disesuaikan, jalankan:
+
+```sh
+docker compose -f docker-compose.connect.yml up -d --build
+```
+
+Lalu verifikasi Kafka Connect:
+
+```sh
+curl -s http://<IP-VPS-ATAU-VM>:8083/connectors
+```
+
+Kalau nanti Kafka Connect memang dijalankan di server yang sama, Anda bisa mengarahkan dashboard ke:
+
+```sh
+KAFKA_CONNECT_URL=http://<IP-VPS-ATAU-VM>:8083
+```
+
+Kemudian jalankan ulang web app:
+
+```sh
+docker compose up -d --build
+```
+
+## 12. Kendala yang Paling Sering Muncul
+
+Beberapa masalah yang paling sering terjadi saat deploy:
+
+1. `KAFKA_CONNECT_URL` belum diisi atau salah alamat.
+2. Port `8085` belum dibuka di firewall.
+3. Kafka Connect aktif, tetapi tidak bisa dijangkau dari server dashboard.
+4. Perubahan `.env` sudah dibuat, tetapi service belum dijalankan ulang.
+5. File `docker-compose.connect.yml` dipakai mentah-mentah tanpa mengganti IP contoh.
+
+## 13. Ringkasan Singkat
+
+Kalau ingin alur paling sederhana, urutannya cukup seperti ini:
+
+1. salin project ke VPS atau VM,
+2. buat file `.env` berisi `KAFKA_CONNECT_URL`,
+3. jalankan `docker compose up -d --build`,
+4. akses dashboard di `http://<IP-VPS-ATAU-VM>:8085`.
+
+Dengan alur itu, dashboard sudah bisa jalan di server dengan setup yang lebih sederhana dan langsung bisa dipakai.
