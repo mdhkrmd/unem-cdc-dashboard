@@ -561,6 +561,18 @@ export function ConnectorList() {
   const isRegistryManagedKafkaRow = (connector: KafkaConnectorRow) =>
     connector.dbType === "Kafka" && !!connector.sinkTargetId;
 
+  const findKafkaConnectorRow = (
+    name: string,
+    connectHostPort?: string,
+    sinkTargetId?: string
+  ) =>
+    kafkaConnectors.find(
+      (item) =>
+        item.name === name &&
+        (item.connectHostPort || undefined) === (connectHostPort || undefined) &&
+        (sinkTargetId ? item.sinkTargetId === sinkTargetId : true)
+    );
+
   const handleDelete = async (
     name: string,
     connectHostPort?: string,
@@ -568,7 +580,12 @@ export function ConnectorList() {
     isKafkaRow?: boolean
   ) => {
     try {
-      if (!isKafkaRow || connectHostPort) {
+      const kafkaRow = isKafkaRow
+        ? findKafkaConnectorRow(name, connectHostPort, sinkTargetId)
+        : undefined;
+      const shouldDeleteRuntimeConnector = !isKafkaRow || (!!connectHostPort && !kafkaRow?.isVirtual);
+
+      if (shouldDeleteRuntimeConnector) {
         const response = await fetch(
           connectorApiUrl(`/connectors/${encodeURIComponent(name)}`, connectHostPort),
           { method: "DELETE" }
@@ -780,9 +797,22 @@ export function ConnectorList() {
   };
 
   const handleOpenStatus = async (connectorName: string, connectHostPort?: string) => {
-    if (!connectHostPort && kafkaConnectors.some((item) => item.name === connectorName && item.isVirtual)) {
+    const virtualKafkaRow = kafkaConnectors.find(
+      (item) =>
+        item.name === connectorName &&
+        (item.connectHostPort || undefined) === (connectHostPort || undefined) &&
+        item.isVirtual
+    );
+
+    if (virtualKafkaRow) {
       setStatusTarget({ name: connectorName, connectHostPort });
-      setStatusLog(JSON.stringify({ message: "Kafka Connect belum dikonfigurasi untuk sink ini." }, null, 2));
+      setStatusLog(
+        JSON.stringify(
+          { message: virtualKafkaRow.statusMessage || "Kafka Connect belum dikonfigurasi untuk sink ini." },
+          null,
+          2
+        )
+      );
       setStatusError(null);
       setStatusFetchedAt(new Date().toLocaleString());
       setManualCopyMode(false);
@@ -1579,7 +1609,6 @@ export function ConnectorList() {
                             size="icon"
                             className={deleteActionButtonClassName}
                             aria-label="Delete connector"
-                            disabled={connector.isVirtual}
                             onClick={() =>
                               setDeleteTarget({
                                 name: connector.name,
