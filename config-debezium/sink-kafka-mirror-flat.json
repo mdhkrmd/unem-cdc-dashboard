@@ -1,0 +1,28 @@
+{
+  "name": "mirror-source-connector-flat",
+  "config": {
+    "connector.class": "org.apache.kafka.connect.mirror.MirrorSourceConnector",
+    "tasks.max": "1",
+    "source.cluster.alias": "source",
+    "target.cluster.alias": "sink",
+    "source.cluster.bootstrap.servers": "kafka:9093",
+    "target.cluster.bootstrap.servers": "kafka-target:9093",
+    "topics": "samplev2.TestDatabase.dbo.orders_v2",
+    "key.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": "false",
+    "transforms": "jsonFlatten",
+    "transforms.jsonFlatten.type": "com.cdc.connect.transforms.JsonDebeziumFlatten$Value",
+    "transforms.jsonFlatten.delimiter": "_",
+    "transforms.jsonFlatten.unwrap.debezium": "true",
+    "transforms.jsonFlatten.add.fields": "op",
+    "transforms.jsonFlatten.drop.tombstones": "true",
+    "transforms.jsonFlatten.delete.handling.mode": "rewrite",
+    "emit.heartbeats.enabled": "true",
+    "refresh.topics.enabled": "true",
+    "refresh.topics.interval.seconds": "30",
+    "sync.topic.configs.enabled": "true",
+    "sync.topic.acls.enabled": "false",
+    "replication.policy.class": "org.apache.kafka.connect.mirror.IdentityReplicationPolicy"
+  }
+}

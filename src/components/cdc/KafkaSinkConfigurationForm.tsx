@@ -4,6 +4,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -23,6 +30,26 @@ interface KafkaSinkConfigurationFormProps {
 }
 
 type DeploymentMode = "managed_connect" | "broker_only";
+type OutputFormat = "normal" | "flat";
+type FlatPluginStatus = "idle" | "checking" | "available" | "missing" | "error";
+type SecurityProtocol = "PLAINTEXT" | "SSL" | "SASL_PLAINTEXT" | "SASL_SSL";
+type SaslMechanism = "PLAIN" | "SCRAM-SHA-256" | "SCRAM-SHA-512";
+
+interface ClusterSecurityConfig {
+  securityProtocol: SecurityProtocol;
+  saslMechanism: SaslMechanism;
+  saslUsername: string;
+  saslPassword: string;
+  saslJaasConfig: string;
+  sslTruststoreLocation: string;
+  sslTruststorePassword: string;
+  sslTruststoreType: string;
+  sslKeystoreLocation: string;
+  sslKeystorePassword: string;
+  sslKeyPassword: string;
+  sslKeystoreType: string;
+  sslEndpointIdentificationAlgorithm: string;
+}
 
 interface FieldDefinition {
   key: string;
@@ -49,6 +76,18 @@ const kafkaSinkFieldHoverDocs: Record<string, string> = {
   "sync.topic.acls.enabled": "Jika true, ACL topic ikut disinkronkan (jika didukung environment).",
   "replication.policy.class": "IdentityReplicationPolicy menjaga nama topic tetap sama di cluster target.",
   sinkTargetName: "Nama sink target yang disimpan di registry backend agar tujuan sink Kafka mudah dikenali saat membuat sinkronisasi.",
+  outputFormat: "Normal JSON akan mirror pesan apa adanya. Flat JSON akan unwrap envelope Debezium dan flatten value sebelum dikirim ke Kafka target.",
+  "transforms.jsonFlatten.delimiter": "Pemisah field nested hasil flatten, misalnya customer.name menjadi customer_name saat delimiter memakai underscore.",
+  "transforms.jsonFlatten.type": "Custom SMT dari engine CDC untuk parse JSON Debezium dari MirrorSourceConnector lalu menghasilkan JSON flat.",
+  "transforms.jsonFlatten.unwrap.debezium": "Jika true, payload.after atau after dipakai sebagai row utama sebelum flatten.",
+  "transforms.jsonFlatten.add.fields": "Metadata Debezium yang ikut dibawa ke output flat, misalnya op.",
+  "transforms.jsonFlatten.drop.tombstones": "Jika true, tombstone null dari Kafka akan dibuang.",
+  "transforms.jsonFlatten.delete.handling.mode": "rewrite memakai before dan menambah __deleted=true untuk event delete; drop membuang delete; none tidak menandai delete.",
+  securityProtocol: "Protocol keamanan Kafka. PLAINTEXT tidak memakai SSL/SASL; SASL_PLAINTEXT memakai login tanpa TLS; SSL memakai TLS; SASL_SSL memakai login + TLS.",
+  saslMechanism: "Mekanisme login SASL. PLAIN paling sederhana untuk simulasi; SCRAM lebih umum untuk production.",
+  saslJaasConfig: "JAAS config manual. Jika kosong, form membuat otomatis dari username/password.",
+  sslTruststoreLocation: "Path truststore di Kafka Connect target/container, bukan path laptop browser.",
+  sslKeystoreLocation: "Path keystore di Kafka Connect target/container jika broker meminta client certificate.",
 };
 
 const essentialFields: FieldDefinition[] = [
@@ -89,6 +128,40 @@ const optionalFields: FieldDefinition[] = [
   },
 ];
 
+const flatJsonOptionalFields: FieldDefinition[] = [
+  { key: "transforms.jsonFlatten.delimiter", label: "Flat JSON Delimiter", required: false },
+  { key: "transforms.jsonFlatten.add.fields", label: "Flat JSON Add Fields", required: false },
+  { key: "transforms.jsonFlatten.delete.handling.mode", label: "Flat JSON Delete Handling Mode", required: false },
+  { key: "transforms.jsonFlatten.drop.tombstones", label: "Flat JSON Drop Tombstones", required: false },
+  { key: "transforms.jsonFlatten.unwrap.debezium", label: "Flat JSON Unwrap Debezium", required: false },
+  { key: "transforms.jsonFlatten.type", label: "Flat JSON Transform Type", required: false },
+];
+
+const FLAT_JSON_TRANSFORM_ALIAS = "jsonFlatten";
+const FLAT_JSON_TRANSFORM_TYPE = "com.cdc.connect.transforms.JsonDebeziumFlatten$Value";
+
+const flatJsonConfigKeys = new Set([
+  "transforms.jsonFlatten.type",
+  "transforms.jsonFlatten.delimiter",
+  "transforms.jsonFlatten.unwrap.debezium",
+  "transforms.jsonFlatten.add.fields",
+  "transforms.jsonFlatten.drop.tombstones",
+  "transforms.jsonFlatten.delete.handling.mode",
+  "value.converter.schemas.enable",
+]);
+
+const flatJsonDefaults: Record<string, string> = {
+  transforms: FLAT_JSON_TRANSFORM_ALIAS,
+  "transforms.jsonFlatten.type": FLAT_JSON_TRANSFORM_TYPE,
+  "transforms.jsonFlatten.delimiter": "_",
+  "transforms.jsonFlatten.unwrap.debezium": "true",
+  "transforms.jsonFlatten.add.fields": "op",
+  "transforms.jsonFlatten.drop.tombstones": "true",
+  "transforms.jsonFlatten.delete.handling.mode": "rewrite",
+  "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+  "value.converter.schemas.enable": "false",
+};
+
 const defaultConfig: Record<string, string> = {
   name: "mirror-source-connector",
   "connector.class": "org.apache.kafka.connect.mirror.MirrorSourceConnector",
@@ -106,6 +179,205 @@ const defaultConfig: Record<string, string> = {
   "sync.topic.configs.enabled": "true",
   "sync.topic.acls.enabled": "false",
   "replication.policy.class": "org.apache.kafka.connect.mirror.IdentityReplicationPolicy",
+};
+
+const securityProtocols: SecurityProtocol[] = ["PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL"];
+const saslMechanisms: SaslMechanism[] = ["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"];
+const defaultClusterSecurity: ClusterSecurityConfig = {
+  securityProtocol: "PLAINTEXT",
+  saslMechanism: "PLAIN",
+  saslUsername: "",
+  saslPassword: "",
+  saslJaasConfig: "",
+  sslTruststoreLocation: "",
+  sslTruststorePassword: "",
+  sslTruststoreType: "JKS",
+  sslKeystoreLocation: "",
+  sslKeystorePassword: "",
+  sslKeyPassword: "",
+  sslKeystoreType: "JKS",
+  sslEndpointIdentificationAlgorithm: "https",
+};
+
+const kafkaSecurityConfigSuffixes = [
+  "security.protocol",
+  "sasl.mechanism",
+  "sasl.jaas.config",
+  "ssl.truststore.location",
+  "ssl.truststore.password",
+  "ssl.truststore.type",
+  "ssl.keystore.location",
+  "ssl.keystore.password",
+  "ssl.key.password",
+  "ssl.keystore.type",
+  "ssl.endpoint.identification.algorithm",
+];
+
+const kafkaSecurityConfigKeys = ["source", "target"].flatMap((cluster) =>
+  kafkaSecurityConfigSuffixes.map((suffix) => `${cluster}.cluster.${suffix}`)
+);
+
+const detectOutputFormat = (values?: Record<string, string>): OutputFormat => {
+  const transforms = (values?.transforms || "").toLowerCase();
+  const flattenType = (values?.["transforms.jsonFlatten.type"] || "").toLowerCase();
+
+  if (
+    transforms.split(",").map((item) => item.trim()).includes(FLAT_JSON_TRANSFORM_ALIAS.toLowerCase()) ||
+    flattenType.includes("jsondebeziumflatten")
+  ) {
+    return "flat";
+  }
+
+  return "normal";
+};
+
+const removeTransformAlias = (value: string, alias: string) =>
+  value
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item && item !== alias)
+    .join(",");
+
+const buildOutputFormatConfig = (config: Record<string, string>, outputFormat: OutputFormat) => {
+  const nextConfig = { ...config };
+
+  if (outputFormat === "flat") {
+    const userFlatValues = Object.fromEntries(
+      Object.entries(nextConfig).filter(([key, value]) => flatJsonConfigKeys.has(key) && value.trim() !== "")
+    );
+
+    return {
+      ...nextConfig,
+      ...flatJsonDefaults,
+      ...userFlatValues,
+    };
+  }
+
+  Object.keys(nextConfig)
+    .filter((key) => key.startsWith("transforms.jsonFlatten.") || flatJsonConfigKeys.has(key))
+    .forEach((key) => {
+      delete nextConfig[key];
+    });
+
+  const remainingTransforms = removeTransformAlias(nextConfig.transforms || "", FLAT_JSON_TRANSFORM_ALIAS);
+  if (remainingTransforms) {
+    nextConfig.transforms = remainingTransforms;
+  } else {
+    delete nextConfig.transforms;
+  }
+
+  nextConfig["value.converter"] = defaultConfig["value.converter"];
+  return nextConfig;
+};
+
+const parseJaasField = (jaasConfig: string, field: "username" | "password") => {
+  const match = jaasConfig.match(new RegExp(`${field}=\\"([^\\"]*)\\"`));
+  return match?.[1] || "";
+};
+
+const normalizeSecurityProtocol = (value?: string): SecurityProtocol => {
+  const normalized = (value || "PLAINTEXT").trim().toUpperCase();
+  return securityProtocols.includes(normalized as SecurityProtocol)
+    ? (normalized as SecurityProtocol)
+    : "PLAINTEXT";
+};
+
+const normalizeSaslMechanism = (value?: string): SaslMechanism => {
+  const normalized = (value || "PLAIN").trim().toUpperCase();
+  return saslMechanisms.includes(normalized as SaslMechanism)
+    ? (normalized as SaslMechanism)
+    : "PLAIN";
+};
+
+const isSaslProtocol = (protocol: SecurityProtocol) => protocol === "SASL_PLAINTEXT" || protocol === "SASL_SSL";
+const isSslProtocol = (protocol: SecurityProtocol) => protocol === "SSL" || protocol === "SASL_SSL";
+
+const clusterKey = (cluster: "source" | "target", suffix: string) => `${cluster}.cluster.${suffix}`;
+
+const createInitialClusterSecurity = (
+  cluster: "source" | "target",
+  values?: Record<string, string>
+): ClusterSecurityConfig => {
+  const jaasConfig = values?.[clusterKey(cluster, "sasl.jaas.config")] || "";
+
+  return {
+    ...defaultClusterSecurity,
+    securityProtocol: normalizeSecurityProtocol(values?.[clusterKey(cluster, "security.protocol")]),
+    saslMechanism: normalizeSaslMechanism(values?.[clusterKey(cluster, "sasl.mechanism")]),
+    saslUsername: parseJaasField(jaasConfig, "username"),
+    saslPassword: parseJaasField(jaasConfig, "password"),
+    saslJaasConfig: jaasConfig,
+    sslTruststoreLocation: values?.[clusterKey(cluster, "ssl.truststore.location")] || "",
+    sslTruststorePassword: values?.[clusterKey(cluster, "ssl.truststore.password")] || "",
+    sslTruststoreType: values?.[clusterKey(cluster, "ssl.truststore.type")] || "JKS",
+    sslKeystoreLocation: values?.[clusterKey(cluster, "ssl.keystore.location")] || "",
+    sslKeystorePassword: values?.[clusterKey(cluster, "ssl.keystore.password")] || "",
+    sslKeyPassword: values?.[clusterKey(cluster, "ssl.key.password")] || "",
+    sslKeystoreType: values?.[clusterKey(cluster, "ssl.keystore.type")] || "JKS",
+    sslEndpointIdentificationAlgorithm: values?.[clusterKey(cluster, "ssl.endpoint.identification.algorithm")] || "https",
+  };
+};
+
+const buildSaslJaasConfig = (security: ClusterSecurityConfig) => {
+  if (security.saslJaasConfig.trim()) {
+    return security.saslJaasConfig.trim();
+  }
+
+  const loginModule = security.saslMechanism === "PLAIN"
+    ? "org.apache.kafka.common.security.plain.PlainLoginModule"
+    : "org.apache.kafka.common.security.scram.ScramLoginModule";
+
+  return `${loginModule} required username="${security.saslUsername}" password="${security.saslPassword}";`;
+};
+
+const buildClusterSecurityConfig = (
+  cluster: "source" | "target",
+  security: ClusterSecurityConfig
+): Record<string, string> => {
+  if (security.securityProtocol === "PLAINTEXT") return {};
+
+  const config: Record<string, string> = {
+    [clusterKey(cluster, "security.protocol")]: security.securityProtocol,
+  };
+
+  if (isSaslProtocol(security.securityProtocol)) {
+    config[clusterKey(cluster, "sasl.mechanism")] = security.saslMechanism;
+    config[clusterKey(cluster, "sasl.jaas.config")] = buildSaslJaasConfig(security);
+  }
+
+  if (isSslProtocol(security.securityProtocol)) {
+    const sslFields: Array<[string, string]> = [
+      ["ssl.truststore.location", security.sslTruststoreLocation],
+      ["ssl.truststore.password", security.sslTruststorePassword],
+      ["ssl.truststore.type", security.sslTruststoreType],
+      ["ssl.keystore.location", security.sslKeystoreLocation],
+      ["ssl.keystore.password", security.sslKeystorePassword],
+      ["ssl.key.password", security.sslKeyPassword],
+      ["ssl.keystore.type", security.sslKeystoreType],
+      ["ssl.endpoint.identification.algorithm", security.sslEndpointIdentificationAlgorithm],
+    ];
+
+    sslFields.forEach(([suffix, value]) => {
+      if (value.trim()) config[clusterKey(cluster, suffix)] = value.trim();
+    });
+  }
+
+  return config;
+};
+
+const buildKafkaSecurityConfig = (
+  config: Record<string, string>,
+  sourceSecurity: ClusterSecurityConfig,
+  targetSecurity: ClusterSecurityConfig
+) => {
+  const nextConfig = { ...config };
+  kafkaSecurityConfigKeys.forEach((key) => delete nextConfig[key]);
+
+  return {
+    ...nextConfig,
+    ...buildClusterSecurityConfig("source", sourceSecurity),
+    ...buildClusterSecurityConfig("target", targetSecurity),
+  };
 };
 
 const normalizeConnectUrl = (hostPort: string) => {
@@ -136,6 +408,20 @@ const connectorsApiUrl = (path: string, hostPort: string) => {
   const connectUrl = normalizeConnectUrl(hostPort);
   const separator = apiUrl(path).includes("?") ? "&" : "?";
   return `${apiUrl(path)}${separator}connect_url=${encodeURIComponent(connectUrl)}`;
+};
+
+const connectorPluginCheckApiUrl = (hostPort: string) => {
+  const params = new URLSearchParams({
+    connect_url: normalizeConnectUrl(hostPort),
+    class_name: FLAT_JSON_TRANSFORM_TYPE,
+  });
+  return `${apiUrl("/connectors/plugin-check")}?${params.toString()}`;
+};
+
+const flatPluginStatusClassName = (status: FlatPluginStatus) => {
+  if (status === "available") return "text-emerald-600";
+  if (status === "missing" || status === "error") return "text-destructive";
+  return "text-muted-foreground";
 };
 
 const normalizeTopicsValue = (value: string) => value.replace(/\\\./g, ".");
@@ -173,9 +459,18 @@ export function KafkaSinkConfigurationForm({
     return cleaned.split(":")[1] || "";
   });
   const [sinkTargetName, setSinkTargetName] = useState(() => (mode === "edit" ? connectorName || "" : ""));
+  const [outputFormat, setOutputFormat] = useState<OutputFormat>(() => detectOutputFormat(initialValues));
+  const [flatPluginStatus, setFlatPluginStatus] = useState<FlatPluginStatus>("idle");
+  const [flatPluginMessage, setFlatPluginMessage] = useState("");
+  const [sourceSecurity, setSourceSecurity] = useState<ClusterSecurityConfig>(() =>
+    createInitialClusterSecurity("source", initialValues)
+  );
+  const [targetSecurity, setTargetSecurity] = useState<ClusterSecurityConfig>(() =>
+    createInitialClusterSecurity("target", initialValues)
+  );
 
   const allKnownFieldKeys = useMemo(
-    () => new Set(["name", ...Object.keys(defaultConfig)]),
+    () => new Set(["name", ...Object.keys(defaultConfig), ...Object.keys(flatJsonDefaults), ...kafkaSecurityConfigKeys]),
     []
   );
 
@@ -191,6 +486,7 @@ export function KafkaSinkConfigurationForm({
 
   const [config, setConfig] = useState<Record<string, string>>(() => ({
     ...defaultConfig,
+    ...(detectOutputFormat(initialValues) === "flat" ? flatJsonDefaults : {}),
     ...initialValues,
     ...(mode === "add"
       ? Object.fromEntries([...emptyByDefaultFields].map((key) => [key, ""]))
@@ -209,9 +505,209 @@ export function KafkaSinkConfigurationForm({
     }));
   };
 
+  const handleOutputFormatChange = (value: OutputFormat) => {
+    setOutputFormat(value);
+    setFlatPluginStatus("idle");
+    setFlatPluginMessage("");
+    setConfig((prev) =>
+      value === "flat"
+        ? { ...prev, ...flatJsonDefaults }
+        : buildOutputFormatConfig(prev, "normal")
+    );
+  };
+
+  const checkFlatJsonPlugin = async (hostPort: string) => {
+    try {
+      setFlatPluginStatus("checking");
+      setFlatPluginMessage("Mengecek plugin Flat JSON di Kafka Connect target...");
+
+      const response = await fetch(connectorPluginCheckApiUrl(hostPort));
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        const errorMessage = errorData?.detail || "Gagal mengecek plugin Flat JSON";
+        throw new Error(typeof errorMessage === "string" ? errorMessage : JSON.stringify(errorMessage));
+      }
+
+      const data = await response.json();
+      if (data?.available) {
+        setFlatPluginStatus("available");
+        setFlatPluginMessage("Plugin Flat JSON tersedia di Kafka Connect target.");
+        return true;
+      }
+
+      setFlatPluginStatus("missing");
+      setFlatPluginMessage(
+        "Plugin Flat JSON belum tersedia di Kafka Connect target. Install plugin, atau gunakan Add Source Flat JSON Configuration lalu pilih Source/Normal di Sink Kafka."
+      );
+      return false;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown error";
+      setFlatPluginStatus("error");
+      setFlatPluginMessage(message);
+      return false;
+    }
+  };
+
+  const updateClusterSecurity = (
+    cluster: "source" | "target",
+    key: keyof ClusterSecurityConfig,
+    value: string
+  ) => {
+    const setter = cluster === "source" ? setSourceSecurity : setTargetSecurity;
+    setter((prev) => ({
+      ...prev,
+      [key]: value,
+    }));
+  };
+
+  const validateClusterSecurity = (clusterLabel: string, security: ClusterSecurityConfig) => {
+    if (isSaslProtocol(security.securityProtocol)) {
+      if (!security.saslMechanism.trim()) {
+        toast.error(`${clusterLabel} SASL mechanism wajib diisi`);
+        return false;
+      }
+
+      if (!security.saslJaasConfig.trim() && (!security.saslUsername.trim() || !security.saslPassword.trim())) {
+        toast.error(`${clusterLabel} SASL wajib memiliki JAAS config atau username/password`);
+        return false;
+      }
+    }
+
+    if (isSslProtocol(security.securityProtocol)) {
+      if (!security.sslTruststoreLocation.trim()) {
+        toast.error(`${clusterLabel} SSL truststore location wajib diisi`);
+        return false;
+      }
+
+      if (!security.sslTruststorePassword.trim()) {
+        toast.error(`${clusterLabel} SSL truststore password wajib diisi`);
+        return false;
+      }
+
+      if (!security.sslTruststoreType.trim()) {
+        toast.error(`${clusterLabel} SSL truststore type wajib diisi`);
+        return false;
+      }
+    }
+
+    return true;
+  };
+
+  const renderSecurityInput = (
+    cluster: "source" | "target",
+    security: ClusterSecurityConfig,
+    key: keyof ClusterSecurityConfig,
+    label: string,
+    type: "text" | "password" = "text",
+    placeholder?: string
+  ) => (
+    <div>
+      <Label className="text-xs font-medium text-muted-foreground font-mono">{label}</Label>
+      <Input
+        type={type}
+        className="mt-1 bg-background font-mono text-sm"
+        value={`${security[key]}`}
+        onChange={(event) => updateClusterSecurity(cluster, key, event.target.value)}
+        placeholder={placeholder}
+      />
+    </div>
+  );
+
+  const renderSecuritySection = (
+    cluster: "source" | "target",
+    title: string,
+    security: ClusterSecurityConfig
+  ) => (
+    <div className="rounded-md border border-border/70 bg-muted/10 p-3">
+      <div className="mb-3">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Label className="text-xs font-semibold text-foreground font-mono decoration-dotted underline-offset-4 hover:underline">
+              {title}
+            </Label>
+          </TooltipTrigger>
+          <TooltipContent side="top" align="start" className="max-w-xs text-xs leading-5">
+            {kafkaSinkFieldHoverDocs.securityProtocol}
+          </TooltipContent>
+        </Tooltip>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Default PLAINTEXT tidak mengirim config keamanan. Path SSL harus path di Kafka Connect target/container.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div>
+          <Label className="text-xs font-medium text-muted-foreground font-mono">Security Protocol</Label>
+          <Select
+            value={security.securityProtocol}
+            onValueChange={(value) => updateClusterSecurity(cluster, "securityProtocol", value)}
+          >
+            <SelectTrigger className="mt-1 bg-background font-mono text-sm">
+              <SelectValue placeholder="Security protocol" />
+            </SelectTrigger>
+            <SelectContent>
+              {securityProtocols.map((protocol) => (
+                <SelectItem key={`${cluster}-${protocol}`} value={protocol}>{protocol}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {isSaslProtocol(security.securityProtocol) ? (
+          <div>
+            <Label className="text-xs font-medium text-muted-foreground font-mono">SASL Mechanism</Label>
+            <Select
+              value={security.saslMechanism}
+              onValueChange={(value) => updateClusterSecurity(cluster, "saslMechanism", value)}
+            >
+              <SelectTrigger className="mt-1 bg-background font-mono text-sm">
+                <SelectValue placeholder="SASL mechanism" />
+              </SelectTrigger>
+              <SelectContent>
+                {saslMechanisms.map((mechanism) => (
+                  <SelectItem key={`${cluster}-${mechanism}`} value={mechanism}>{mechanism}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
+
+        {isSaslProtocol(security.securityProtocol) ? (
+          <>
+            {renderSecurityInput(cluster, security, "saslUsername", "SASL Username", "text", "user")}
+            {renderSecurityInput(cluster, security, "saslPassword", "SASL Password", "password", "password")}
+            <div className="md:col-span-2">
+              {renderSecurityInput(
+                cluster,
+                security,
+                "saslJaasConfig",
+                "SASL JAAS Config (advanced/manual)",
+                "password",
+                "Kosongkan untuk auto-generate dari username/password"
+              )}
+            </div>
+          </>
+        ) : null}
+
+        {isSslProtocol(security.securityProtocol) ? (
+          <>
+            {renderSecurityInput(cluster, security, "sslTruststoreLocation", "SSL Truststore Location", "text", "/kafka/secrets/truststore.jks")}
+            {renderSecurityInput(cluster, security, "sslTruststorePassword", "SSL Truststore Password", "password", "changeit")}
+            {renderSecurityInput(cluster, security, "sslTruststoreType", "SSL Truststore Type", "text", "JKS")}
+            {renderSecurityInput(cluster, security, "sslKeystoreLocation", "SSL Keystore Location", "text", "/kafka/secrets/keystore.jks")}
+            {renderSecurityInput(cluster, security, "sslKeystorePassword", "SSL Keystore Password", "password", "changeit")}
+            {renderSecurityInput(cluster, security, "sslKeyPassword", "SSL Key Password", "password", "changeit")}
+            {renderSecurityInput(cluster, security, "sslKeystoreType", "SSL Keystore Type", "text", "JKS")}
+            {renderSecurityInput(cluster, security, "sslEndpointIdentificationAlgorithm", "SSL Endpoint Identification Algorithm", "text", "https")}
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+
   const renderField = (field: FieldDefinition) => {
     const value = config[field.key] ?? "";
-    const placeholder = defaultConfig[field.key] || `Enter ${field.key}`;
+    const placeholder = defaultConfig[field.key] || flatJsonDefaults[field.key] || `Enter ${field.key}`;
     const hoverDoc = kafkaSinkFieldHoverDocs[field.key] || `Parameter mirror Kafka untuk field ${field.key}.`;
 
     return (
@@ -260,6 +756,10 @@ export function KafkaSinkConfigurationForm({
     );
   };
 
+  const visibleOptionalFields = outputFormat === "flat"
+    ? [...optionalFields, ...flatJsonOptionalFields]
+    : optionalFields;
+
   const handleSubmit = async () => {
     if (!sinkTargetName.trim()) {
       toast.error("Nama sink target wajib diisi");
@@ -301,10 +801,20 @@ export function KafkaSinkConfigurationForm({
       return;
     }
 
+    if (!validateClusterSecurity("Source Kafka", sourceSecurity) || !validateClusterSecurity("Target Kafka", targetSecurity)) {
+      return;
+    }
+
+    const submissionConfig = buildKafkaSecurityConfig(
+      buildOutputFormatConfig(config, outputFormat),
+      sourceSecurity,
+      targetSecurity
+    );
+
     const payload = {
       name: targetConnectorName,
       config: Object.fromEntries(
-        [...Object.entries(preservedConfig), ...Object.entries(defaultConfig), ...Object.entries(config)].filter(
+        [...Object.entries(preservedConfig), ...Object.entries(defaultConfig), ...Object.entries(submissionConfig)].filter(
           ([key, value]) => key !== "name" && value.trim() !== ""
         )
       ),
@@ -312,6 +822,14 @@ export function KafkaSinkConfigurationForm({
 
     try {
       setIsSubmitting(true);
+      if (outputFormat === "flat") {
+        const pluginAvailable = await checkFlatJsonPlugin(hostPort);
+        if (!pluginAvailable) {
+          toast.error("Flat JSON belum bisa dipakai di Kafka Connect target ini");
+          return;
+        }
+      }
+
       if (mode === "add") {
         const sinkRegistryResponse = await fetch(apiUrl("/sink-targets"), {
           method: "POST",
@@ -324,6 +842,7 @@ export function KafkaSinkConfigurationForm({
             connectUrl,
             bootstrapServers: payload.config["target.cluster.bootstrap.servers"]?.trim() || null,
             description: `Sink Kafka managed via ${connectUrl}`,
+            outputFormat,
             isActive: true,
           }),
         });
@@ -466,7 +985,59 @@ export function KafkaSinkConfigurationForm({
             </div>
           ) : null}
 
+          <div>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Label className="text-xs font-medium text-muted-foreground font-mono decoration-dotted underline-offset-4 hover:underline">
+                  Output Format *
+                </Label>
+              </TooltipTrigger>
+              <TooltipContent side="top" align="start" className="max-w-xs text-xs leading-5">
+                {kafkaSinkFieldHoverDocs.outputFormat}
+              </TooltipContent>
+            </Tooltip>
+            <Select value={outputFormat} onValueChange={(value) => handleOutputFormatChange(value as OutputFormat)}>
+              <SelectTrigger className="mt-1 bg-background font-mono text-sm">
+                <SelectValue placeholder="Pilih output format" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="normal">Source</SelectItem>
+                <SelectItem value="flat">Flattened</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Flat JSON memakai custom SMT di Kafka Connect engine dan hanya aktif untuk connector ini.
+            </p>
+            {outputFormat === "flat" ? (
+              <div className="mt-2 rounded-md border border-border/70 bg-muted/20 p-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className={`text-xs ${flatPluginStatusClassName(flatPluginStatus)}`}>
+                    {flatPluginMessage || "Flat JSON wajib punya plugin JsonDebeziumFlatten di Kafka Connect target."}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2 text-[11px]"
+                    disabled={flatPluginStatus === "checking" || !connectIp.trim() || !connectPort.trim()}
+                    onClick={() => checkFlatJsonPlugin(`${connectIp.trim()}:${connectPort.trim()}`)}
+                  >
+                    {flatPluginStatus === "checking" ? "Checking..." : "Cek Plugin"}
+                  </Button>
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Jika plugin belum ada, gunakan Add Source Flat JSON Configuration lalu pilih Source/Normal di Sink Kafka.
+                </p>
+              </div>
+            ) : null}
+          </div>
+
           {essentialFields.map(renderField)}
+
+          <div className="space-y-3">
+            {renderSecuritySection("source", "Source Kafka Security", sourceSecurity)}
+            {renderSecuritySection("target", "Target Kafka Security", targetSecurity)}
+          </div>
 
           <Collapsible open={isOptionalOpen} onOpenChange={setIsOptionalOpen}>
             <CollapsibleTrigger asChild>
@@ -482,7 +1053,7 @@ export function KafkaSinkConfigurationForm({
               </Button>
             </CollapsibleTrigger>
             <CollapsibleContent className="space-y-3 pt-3">
-              {optionalFields.map(renderField)}
+              {visibleOptionalFields.map(renderField)}
             </CollapsibleContent>
           </Collapsible>
         </div>

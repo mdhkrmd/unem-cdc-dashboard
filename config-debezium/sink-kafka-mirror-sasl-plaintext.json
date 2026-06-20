@@ -1,0 +1,26 @@
+{
+  "name": "mirror-source-connector-sasl-plaintext",
+  "config": {
+    "connector.class": "org.apache.kafka.connect.mirror.MirrorSourceConnector",
+    "tasks.max": "1",
+    "source.cluster.alias": "source",
+    "target.cluster.alias": "sink",
+    "source.cluster.bootstrap.servers": "kafka:9094",
+    "target.cluster.bootstrap.servers": "kafka-target:9094",
+    "source.cluster.security.protocol": "SASL_PLAINTEXT",
+    "source.cluster.sasl.mechanism": "PLAIN",
+    "source.cluster.sasl.jaas.config": "org.apache.kafka.common.security.plain.PlainLoginModule required username=\"source-user\" password=\"source-pass\";",
+    "target.cluster.security.protocol": "SASL_PLAINTEXT",
+    "target.cluster.sasl.mechanism": "PLAIN",
+    "target.cluster.sasl.jaas.config": "org.apache.kafka.common.security.plain.PlainLoginModule required username=\"target-user\" password=\"target-pass\";",
+    "topics": "samplev2.TestDatabase.dbo.orders_v2",
+    "key.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
+    "value.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
+    "emit.heartbeats.enabled": "true",
+    "refresh.topics.enabled": "true",
+    "refresh.topics.interval.seconds": "30",
+    "sync.topic.configs.enabled": "true",
+    "sync.topic.acls.enabled": "false",
+    "replication.policy.class": "org.apache.kafka.connect.mirror.IdentityReplicationPolicy"
+  }
+}

@@ -96,16 +96,19 @@ const mapConnectorDbType = (value: string): "postgres" | "mysql" | "mssql" | "ma
   return "postgres";
 };
 
+type KafkaSinkOutputFormat = "normal" | "flat";
+
 interface SinkTargetRuntime {
   id: string;
   name: string;
   deploymentMode: "managed_connect" | "broker_only";
   connectUrl?: string | null;
   bootstrapServers?: string | null;
+  outputFormat?: KafkaSinkOutputFormat;
   endpointStatus: "reachable" | "unreachable" | "unconfigured";
   connectorStatus: Connector["status"];
   connectorCount: number;
-  mirrorConnectors: Array<{ name: string; status: Connector["status"]; topics?: string }>;
+  mirrorConnectors: Array<{ name: string; status: Connector["status"]; topics?: string; outputFormat?: KafkaSinkOutputFormat }>;
   statusMessage?: string;
 }
 
@@ -114,6 +117,7 @@ interface KafkaConnectorRow extends Connector {
   deploymentMode?: SinkTargetRuntime["deploymentMode"];
   endpointStatus?: SinkTargetRuntime["endpointStatus"];
   statusMessage?: string;
+  outputFormat?: KafkaSinkOutputFormat;
   isVirtual?: boolean;
 }
 
@@ -285,6 +289,7 @@ export function ConnectorList() {
             deploymentMode: target.deploymentMode,
             endpointStatus: target.endpointStatus,
             statusMessage: target.statusMessage,
+            outputFormat: item.outputFormat || target.outputFormat || "normal",
           }));
         }
 
@@ -300,6 +305,7 @@ export function ConnectorList() {
             deploymentMode: target.deploymentMode,
             endpointStatus: target.endpointStatus,
             statusMessage: target.statusMessage,
+            outputFormat: target.outputFormat || "normal",
             isVirtual: true,
           },
         ];
@@ -1468,6 +1474,7 @@ export function ConnectorList() {
               <TableRow className="bg-muted/50">
                 <TableHead className="font-medium">Nama Sink / Connector</TableHead>
                 <TableHead className="font-medium">Tipe</TableHead>
+                <TableHead className="font-medium">Format</TableHead>
                 <TableHead className="font-medium">Topik / Bootstrap</TableHead>
                 <TableHead className="font-medium">IP Address:Port</TableHead>
                 <TableHead className="font-medium">Status</TableHead>
@@ -1484,6 +1491,11 @@ export function ConnectorList() {
                   <TableCell>
                     <Badge variant="outline" className="capitalize">
                       {connector.type}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant={connector.outputFormat === "flat" ? "default" : "outline"} className="capitalize">
+                      {connector.outputFormat === "flat" ? "Flat JSON" : "Normal JSON"}
                     </Badge>
                   </TableCell>
                   <TableCell className="font-mono text-sm text-muted-foreground">

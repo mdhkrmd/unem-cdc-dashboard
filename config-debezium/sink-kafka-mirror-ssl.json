@@ -1,0 +1,30 @@
+{
+  "name": "mirror-source-connector-ssl",
+  "config": {
+    "connector.class": "org.apache.kafka.connect.mirror.MirrorSourceConnector",
+    "tasks.max": "1",
+    "source.cluster.alias": "source",
+    "target.cluster.alias": "sink",
+    "source.cluster.bootstrap.servers": "kafka:9095",
+    "target.cluster.bootstrap.servers": "kafka-target:9095",
+    "source.cluster.security.protocol": "SSL",
+    "source.cluster.ssl.truststore.location": "/kafka/secrets/source.truststore.jks",
+    "source.cluster.ssl.truststore.password": "changeit",
+    "source.cluster.ssl.truststore.type": "JKS",
+    "source.cluster.ssl.endpoint.identification.algorithm": "https",
+    "target.cluster.security.protocol": "SSL",
+    "target.cluster.ssl.truststore.location": "/kafka/secrets/target.truststore.jks",
+    "target.cluster.ssl.truststore.password": "changeit",
+    "target.cluster.ssl.truststore.type": "JKS",
+    "target.cluster.ssl.endpoint.identification.algorithm": "https",
+    "topics": "samplev2.TestDatabase.dbo.orders_v2",
+    "key.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
+    "value.converter": "org.apache.kafka.connect.converters.ByteArrayConverter",
+    "emit.heartbeats.enabled": "true",
+    "refresh.topics.enabled": "true",
+    "refresh.topics.interval.seconds": "30",
+    "sync.topic.configs.enabled": "true",
+    "sync.topic.acls.enabled": "false",
+    "replication.policy.class": "org.apache.kafka.connect.mirror.IdentityReplicationPolicy"
+  }
+}

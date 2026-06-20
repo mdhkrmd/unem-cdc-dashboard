@@ -78,7 +78,12 @@ class SinkTargetRequest(BaseModel):
     connectUrl: Optional[str] = None
     bootstrapServers: Optional[str] = None
     description: Optional[str] = None
+    outputFormat: str = "normal"
     isActive: bool = True
+
+
+FLAT_JSON_TRANSFORM_CLASS = "com.cdc.connect.transforms.JsonDebeziumFlatten$Value"
+FLAT_JSON_TRANSFORM_ALIAS = "jsonflatten"
 
 
 def _kafka_connect_base_url(connect_url: Optional[str] = None) -> str:
@@ -952,6 +957,77 @@ def _infer_connector_db_type(name: str, connector_class: str, connector_config: 
     return "Unknown"
 
 
+def _connector_uses_flat_json(connector_config: Dict[str, Any]) -> bool:
+    transforms = str(connector_config.get("transforms") or "").lower()
+    transform_aliases = {item.strip() for item in transforms.split(",") if item.strip()}
+    flatten_type = str(connector_config.get("transforms.jsonFlatten.type") or "").lower()
+
+    return (
+        FLAT_JSON_TRANSFORM_ALIAS in transform_aliases
+        or FLAT_JSON_TRANSFORM_CLASS.lower() == flatten_type
+        or "jsondebeziumflatten" in flatten_type
+    )
+
+
+def _detect_kafka_sink_output_format(connector_config: Dict[str, Any]) -> str:
+    return "flat" if _connector_uses_flat_json(connector_config) else "normal"
+
+
+def _fetch_connector_plugins(base_url: str) -> List[Dict[str, Any]]:
+    import requests
+
+    try:
+        response = requests.get(
+            f"{base_url}/connector-plugins",
+            params={"connectorsOnly": "false"},
+            timeout=5,
+        )
+    except requests.RequestException as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Gagal mengecek plugin Kafka Connect di {base_url}: {exc}",
+        )
+
+    if response.status_code != 200:
+        try:
+            error_detail = response.json()
+        except Exception:
+            error_detail = response.text or "Failed to fetch connector plugins"
+        raise HTTPException(status_code=response.status_code, detail=error_detail)
+
+    plugins = response.json()
+    return plugins if isinstance(plugins, list) else []
+
+
+def _has_connector_plugin(base_url: str, class_name: str) -> bool:
+    normalized_class_name = class_name.strip().lower()
+    if not normalized_class_name:
+        return False
+
+    return any(
+        str(plugin.get("class") or "").strip().lower() == normalized_class_name
+        for plugin in _fetch_connector_plugins(base_url)
+        if isinstance(plugin, dict)
+    )
+
+
+def _validate_flat_json_plugin(connector_config: Dict[str, Any], base_url: str) -> None:
+    if not _connector_uses_flat_json(connector_config):
+        return
+
+    if _has_connector_plugin(base_url, FLAT_JSON_TRANSFORM_CLASS):
+        return
+
+    raise HTTPException(
+        status_code=400,
+        detail=(
+            "Kafka Connect target belum memiliki plugin Flat JSON "
+            f"({FLAT_JSON_TRANSFORM_CLASS}). Install plugin di Kafka Connect target, "
+            "atau gunakan Add Source Flat JSON Configuration lalu pilih Normal JSON."
+        ),
+    )
+
+
 def _fetch_sink_target_runtime(sink_target: Dict[str, Any]) -> Dict[str, Any]:
     deployment_mode = sink_target.get("deploymentMode") or "managed_connect"
     connect_url = sink_target.get("connectUrl")
@@ -1005,6 +1081,7 @@ def _fetch_sink_target_runtime(sink_target: Dict[str, Any]) -> Dict[str, Any]:
                     "name": name,
                     "status": connector_status,
                     "topics": config_data.get("topics") or config_data.get("topics.regex") or "-",
+                    "outputFormat": _detect_kafka_sink_output_format(config_data),
                 }
             )
 
@@ -1083,6 +1160,12 @@ def create_sink_target_endpoint(request: SinkTargetRequest):
                 detail="connectUrl wajib diisi untuk managed_connect",
             )
 
+        if request.outputFormat not in {"normal", "flat"}:
+            raise HTTPException(
+                status_code=400,
+                detail="outputFormat harus normal atau flat",
+            )
+
         item = create_sink_target(request.model_dump())
         return _fetch_sink_target_runtime(item)
     except ValueError as e:
@@ -1106,6 +1189,12 @@ def update_sink_target_endpoint(sink_target_id: str, request: SinkTargetRequest)
             raise HTTPException(
                 status_code=400,
                 detail="connectUrl wajib diisi untuk managed_connect",
+            )
+
+        if request.outputFormat not in {"normal", "flat"}:
+            raise HTTPException(
+                status_code=400,
+                detail="outputFormat harus normal atau flat",
             )
 
         item = update_sink_target(sink_target_id, request.model_dump())
@@ -1232,6 +1321,28 @@ def get_connectors(connect_url: Optional[str] = None):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.get("/connectors/plugin-check")
+def check_connector_plugin(
+    connect_url: Optional[str] = None,
+    class_name: str = FLAT_JSON_TRANSFORM_CLASS,
+):
+    try:
+        base_url = _kafka_connect_base_url(connect_url)
+        plugin_class = (class_name or "").strip()
+        if not plugin_class:
+            raise HTTPException(status_code=400, detail="class_name wajib diisi")
+
+        return {
+            "connectUrl": base_url,
+            "className": plugin_class,
+            "available": _has_connector_plugin(base_url, plugin_class),
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.get("/lineage/graph")
 def get_lineage_graph(connect_url: Optional[str] = None):
     try:
@@ -1282,6 +1393,7 @@ def create_connector(
         payload = {"name": connector_name, "config": request.config}
 
         base_url = _kafka_connect_base_url(connect_url)
+        _validate_flat_json_plugin(request.config, base_url)
         response = requests.post(f"{base_url}/connectors", json=payload)
 
         if response.status_code not in (200, 201):
@@ -1403,6 +1515,7 @@ def update_connector_config(
 
         encoded_name = quote(normalized_name, safe="")
         base_url = _kafka_connect_base_url(connect_url)
+        _validate_flat_json_plugin(request.config, base_url)
         response = requests.put(
             f"{base_url}/connectors/{encoded_name}/config", json=request.config
         )

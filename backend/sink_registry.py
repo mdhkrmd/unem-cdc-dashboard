@@ -45,6 +45,11 @@ def _normalize_text(value: Optional[str]) -> Optional[str]:
     return trimmed or None
 
 
+def _normalize_output_format(value: Optional[str]) -> str:
+    normalized = (value or "normal").strip().lower()
+    return normalized if normalized in {"normal", "flat"} else "normal"
+
+
 def _normalize_sink_target(item: Dict[str, Any]) -> Dict[str, Any]:
     connect_url = _normalize_text(item.get("connectUrl"))
     if connect_url == LEGACY_SINK_CONNECT_URL:
@@ -69,6 +74,7 @@ def _normalize_sink_target(item: Dict[str, Any]) -> Dict[str, Any]:
         "connectUrl": connect_url,
         "bootstrapServers": bootstrap_servers,
         "description": description,
+        "outputFormat": _normalize_output_format(item.get("outputFormat")),
         "isActive": bool(item.get("isActive", True)),
         "createdAt": item.get("createdAt") or _utc_now(),
         "updatedAt": _utc_now(),

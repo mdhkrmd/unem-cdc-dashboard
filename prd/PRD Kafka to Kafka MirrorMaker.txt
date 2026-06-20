@@ -1,0 +1,385 @@
+PRD: Kafka-to-Kafka MirrorMaker SSL/SASL Support
+
+Goal
+
+Aplikasi UI CDC dapat membuat Sink Kafka / MirrorSourceConnector untuk:
+
+PLAINTEXT
+SASL_PLAINTEXT
+SSL
+SASL_SSL
+
+Dengan opsi output:
+
+Source/Normal
+Flattened
+
+Dan bisa disimulasikan end-to-end via UI.
+
+---
+Phase 0 — Baseline Existing Flow
+
+Objective
+
+Pastikan flow sekarang stabil sebelum SSL/SASL.
+
+Scope
+
+- Validate MirrorMaker PLAINTEXT.
+- Validate Flattened mode.
+- Validate plugin JsonDebeziumFlatten tersedia di Kafka Connect target.
+- Validate source/target Kafka saling reachable.
+
+Files
+
+Tidak harus ubah file. Validation only.
+
+Acceptance Criteria
+
+- localhost:8084 Kafka Connect reachable.
+- JsonDebeziumFlatten$Value muncul di:
+curl 'http://localhost:8084/connector-plugins?connectorsOnly=false'
+- UI bisa create Sink Kafka dengan:
+Output Format: Source
+Security: PLAINTEXT
+- UI bisa create Sink Kafka dengan:
+Output Format: Flattened
+Security: PLAINTEXT
+- Data masuk ke Kafka target.
+
+Test Steps
+
+1. Start source stack.
+2. Start target stack.
+3. Check plugin.
+4. Create Sink Kafka Source mode via UI.
+5. Create Sink Kafka Flattened mode via UI.
+6. Consume target topic.
+
+---
+Phase 1 — UI SSL/SASL Config Generator
+
+Objective
+
+Tambah field SSL/SASL di UI Add Sink Kafka tanpa mengubah broker dev.
+
+Scope
+
+Add UI sections:
+
+Source Kafka Security
+Target Kafka Security
+
+Supported protocols:
+
+PLAINTEXT
+SASL_PLAINTEXT
+SSL
+SASL_SSL
+
+Supported SASL mechanisms:
+
+PLAIN
+SCRAM-SHA-256
+SCRAM-SHA-512
+
+SSL fields:
+
+truststore location/password/type
+keystore location/password/type
+key password
+endpoint identification algorithm
+
+Files
+
+src/components/cdc/KafkaSinkConfigurationForm.tsx
+config-debezium/sink-kafka-mirror-sasl-plaintext.json
+config-debezium/sink-kafka-mirror-sasl-ssl.json
+
+Behavior
+
+- Default PLAINTEXT.
+- If PLAINTEXT, do not send security config.
+- If SASL_*, generate:
+"<cluster>.cluster.security.protocol"
+"<cluster>.cluster.sasl.mechanism"
+"<cluster>.cluster.sasl.jaas.config"
+- If SSL/SASL_SSL, generate SSL path config.
+- JAAS can be:
+  - auto-generated from username/password
+  - manually overridden via advanced field
+
+Acceptance Criteria
+
+- Existing PLAINTEXT UI behavior unchanged.
+- UI can generate valid SASL_PLAINTEXT connector config.
+- UI can generate valid SASL_SSL connector config.
+- Build passes.
+- No broker security simulation required.
+
+Test Steps
+
+1. Open Add Sink Kafka.
+2. Set Source/Target Security to SASL_PLAINTEXT.
+3. Fill username/password.
+4. Submit against PLAINTEXT broker may fail auth later, but generated config must contain SASL fields.
+5. Validate build:
+npm run build
+
+---
+Phase 2 — SASL_PLAINTEXT End-to-End Simulation
+
+Objective
+
+Simulasi Kafka-to-Kafka MirrorMaker pakai username/password tanpa TLS.
+
+Scope
+
+Add SASL_PLAINTEXT listeners to dev Kafka source/target.
+
+Preferred: keep existing PLAINTEXT listener unchanged.
+
+Add new listeners:
+
+source Kafka: kafka:9094
+target Kafka: kafka-target:9094
+
+Files
+
+cdc-engine-lineage/docker-compose.yml
+kafka_sink/docker-compose.yml
+possibly client config files under secrets/ or config/
+
+Credentials
+
+Example:
+
+source user: source-user
+source pass: source-pass
+
+target user: target-user
+target pass: target-pass
+
+UI Test Values
+
+Kafka Connect: localhost:8084
+
+Source Bootstrap: kafka:9094
+Source Protocol: SASL_PLAINTEXT
+Source Mechanism: PLAIN
+Source Username: source-user
+Source Password: source-pass
+
+Target Bootstrap: kafka-target:9094
+Target Protocol: SASL_PLAINTEXT
+Target Mechanism: PLAIN
+Target Username: target-user
+Target Password: target-pass
+
+Acceptance Criteria
+
+- Source broker accepts SASL_PLAINTEXT.
+- Target broker accepts SASL_PLAINTEXT.
+- Target Connect can run MirrorSourceConnector.
+- UI-created connector succeeds.
+- Data mirrored to target Kafka.
+- Flattened mode also works if selected.
+
+Test Steps
+
+1. Rebuild/start source + target compose.
+2. Confirm target Connect plugin exists.
+3. Create Sink Kafka from UI using SASL_PLAINTEXT values.
+4. Check connector status RUNNING.
+5. Produce source event.
+6. Consume target topic using SASL client config.
+
+---
+Phase 3 — SSL End-to-End Simulation
+
+Objective
+
+Simulasi encrypted Kafka connection tanpa SASL.
+
+Scope
+
+Add SSL listeners to source/target Kafka.
+
+Add dev certificate generation.
+
+New listeners:
+
+source Kafka: kafka:9095
+target Kafka: kafka-target:9095
+
+Files
+
+scripts/generate-dev-kafka-certs.sh
+cdc-engine-lineage/secrets/
+kafka_sink/secrets/
+cdc-engine-lineage/docker-compose.yml
+kafka_sink/docker-compose.yml
+
+Required Secrets
+
+CA cert
+source broker keystore/truststore
+target broker keystore/truststore
+connect truststore
+
+UI Test Values
+
+Source Bootstrap: kafka:9095
+Source Protocol: SSL
+Source Truststore Location: /kafka/secrets/source.truststore.jks
+Source Truststore Password: changeit
+Source Truststore Type: JKS
+
+Target Bootstrap: kafka-target:9095
+Target Protocol: SSL
+Target Truststore Location: /kafka/secrets/target.truststore.jks
+Target Truststore Password: changeit
+Target Truststore Type: JKS
+
+Acceptance Criteria
+
+- SSL handshake succeeds.
+- MirrorSourceConnector created from UI runs.
+- Data mirrored to target Kafka over SSL.
+- PLAINTEXT existing flow still works.
+
+Test Steps
+
+1. Generate certs.
+2. Rebuild/start compose.
+3. Create Sink Kafka from UI using SSL fields.
+4. Check connector status.
+5. Consume target topic with SSL client config.
+
+---
+Phase 4 — SASL_SSL End-to-End Simulation
+
+Objective
+
+Simulasi production-like auth + encryption.
+
+Scope
+
+Combine SASL + SSL.
+
+New listeners:
+
+source Kafka: kafka:9096
+target Kafka: kafka-target:9096
+
+Start with:
+
+SASL_SSL + PLAIN
+
+Then optional:
+
+SASL_SSL + SCRAM-SHA-512
+
+Files
+
+same compose/secrets as Phase 3
+additional SASL config
+possibly SCRAM credential init script
+
+UI Test Values
+
+Source Bootstrap: kafka:9096
+Source Protocol: SASL_SSL
+Source Mechanism: PLAIN
+Source Username: source-user
+Source Password: source-pass
+Source Truststore Location: /kafka/secrets/source.truststore.jks
+Source Truststore Password: changeit
+
+Target Bootstrap: kafka-target:9096
+Target Protocol: SASL_SSL
+Target Mechanism: PLAIN
+Target Username: target-user
+Target Password: target-pass
+Target Truststore Location: /kafka/secrets/target.truststore.jks
+Target Truststore Password: changeit
+
+Acceptance Criteria
+
+- SASL_SSL connector via UI runs.
+- Auth failure occurs with wrong password.
+- Correct credentials mirror data.
+- Flattened mode works.
+- PLAINTEXT dev flow still works.
+
+Test Steps
+
+1. Start SASL_SSL listeners.
+2. Create connector with wrong password, confirm expected auth error.
+3. Fix password via UI/edit, connector runs.
+4. Produce source data.
+5. Consume target data.
+
+---
+Phase 5 — Secret Handling / ConfigProvider
+
+Objective
+
+Avoid storing raw passwords directly in connector config.
+
+Scope
+
+Support config references:
+
+${file:/kafka/secrets/source.properties:sasl.jaas.config}
+${file:/kafka/secrets/target.properties:truststore.password}
+
+UI adds credential input mode:
+
+Raw Value
+ConfigProvider Reference
+
+Files
+
+KafkaSinkConfigurationForm.tsx
+docker-compose.yml for CONNECT_CONFIG_PROVIDERS if needed
+sample secrets properties
+README/testing docs
+
+Acceptance Criteria
+
+- User can select raw mode.
+- User can select ConfigProvider reference mode.
+- Connector config contains reference instead of secret.
+- Kafka Connect resolves reference successfully.
+- Existing raw mode still works.
+
+Test Steps
+
+1. Mount secret properties into Connect container.
+2. Enable file ConfigProvider if required.
+3. Create connector via UI using references.
+4. Confirm connector runs.
+5. Confirm connector config does not expose raw password in UI payload except reference string.
+
+---
+Final Deliverables
+
+Product
+
+- UI supports security config per source and target Kafka cluster.
+- MirrorMaker works with PLAINTEXT, SASL_PLAINTEXT, SSL, SASL_SSL.
+- Flattened mode remains available with plugin validation.
+
+Dev Simulation
+
+- Phase 2: SASL_PLAINTEXT.
+- Phase 3: SSL.
+- Phase 4: SASL_SSL.
+- Phase 5: safer secrets.
+
+Non-goals
+
+- Browser file picker for SSL files.
+- Automatic install of plugins/secrets into arbitrary user Kafka Connect.
+- Production secret vault integration beyond ConfigProvider references.

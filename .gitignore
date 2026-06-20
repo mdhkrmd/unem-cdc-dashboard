@@ -13,6 +13,16 @@ dist-ssr
 *.local
 .env
 
+# Generated Kafka dev certs/secrets
+secrets/
+*.jks
+*.p12
+*.key
+*.crt
+*.csr
+*.srl
+*.credentials
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
