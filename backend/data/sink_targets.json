@@ -1,14 +1,26 @@
 [
   {
-    "id": "696c980ae644407ba3779749f51abce9",
-    "name": "test_v2",
+    "id": "dda0a9f3dbb141d6bdac6a596882ad26",
+    "name": "phase4-saslssl-flat-target",
     "deploymentMode": "managed_connect",
     "connectUrl": "http://localhost:8084",
-    "bootstrapServers": "kafka-target:9093",
+    "bootstrapServers": "kafka-target:9096",
     "description": "Sink Kafka managed via http://localhost:8084",
     "outputFormat": "flat",
     "isActive": true,
-    "createdAt": "2026-06-20T08:56:08.854237+00:00",
-    "updatedAt": "2026-06-20T10:13:10.806097+00:00"
+    "createdAt": "2026-06-20T13:04:23.073904+00:00",
+    "updatedAt": "2026-06-20T14:06:29.302864+00:00"
+  },
+  {
+    "id": "a54bcbe7e9cb4c878144013acbf658f3",
+    "name": "phase4-saslssl-wrong-target",
+    "deploymentMode": "managed_connect",
+    "connectUrl": "http://localhost:8084",
+    "bootstrapServers": "kafka:9096",
+    "description": "Sink Kafka managed via http://localhost:8084",
+    "outputFormat": "flat",
+    "isActive": true,
+    "createdAt": "2026-06-20T13:15:33.473326+00:00",
+    "updatedAt": "2026-06-20T14:06:29.302876+00:00"
   }
 ]
