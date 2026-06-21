@@ -67,6 +67,8 @@ ${file:/kafka/secrets/target.properties:truststore.password}
 
 Kafka Connect worker harus mengaktifkan FileConfigProvider (`CONFIG_PROVIDERS=file` dan `CONFIG_PROVIDERS_FILE_CLASS=org.apache.kafka.common.config.provider.FileConfigProvider` untuk image Debezium). File properties harus sudah tersedia di container Connect sebelum connector dibuat.
 
+Jika ingin upload truststore/keystore dari UI, backend menyimpan file ke `uploads/connect-secrets` lalu Kafka Connect harus me-mount directory yang sama sebagai `/kafka/secrets/uploads`. Setelah upload sukses, UI otomatis mengisi location seperti `/kafka/secrets/uploads/source-truststore-....jks`. Manual path tetap bisa dipakai.
+
 ## 4. Build dan Jalankan Aplikasi
 
 Setelah environment siap, jalankan:

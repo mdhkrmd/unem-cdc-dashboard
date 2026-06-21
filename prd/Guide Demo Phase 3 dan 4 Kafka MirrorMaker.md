@@ -10,11 +10,14 @@ Tujuan demo:
 - Secret SASL/SSL bisa dikirim sebagai ConfigProvider reference, bukan raw password di connector config.
 - Mode `Source/Normal` dan `Flattened` bisa dibuktikan dari UI.
 
-Phase 5 tidak meng-upload file JKS dari browser. Phase 5 memakai path file yang sudah tersedia di container Kafka Connect dan reference secret seperti `${file:/kafka/secrets/source.properties:truststore.password}`.
+Phase 5 punya dua varian demo:
 
-Single source of truth untuk file JKS: filesystem Kafka Connect container. Browser/UI hanya memilih mode input dan mengirim path/reference.
+1. **ConfigProvider Reference**: connector config menyimpan `${file:...}` untuk secret, bukan raw password.
+2. **Managed Secret Upload**: user bisa memilih/upload file JKS/P12/PEM dari browser; backend menyimpan file ke shared upload directory; Kafka Connect membaca file dari mount `/kafka/secrets/uploads`.
 
-Jika nanti ingin file picker JKS, itu fitur tambahan: backend upload endpoint + volume secrets writable + validasi permission + mapping path container.
+Single source of truth untuk file JKS tetap filesystem Kafka Connect container. File picker/upload hanya membantu menaruh file ke shared volume lalu auto-fill path Kafka Connect.
+
+Upload tidak mengganti fitur existing: manual path, Raw Value, dan ConfigProvider Reference tetap bisa dipakai.
 
 ---
 
@@ -37,7 +40,7 @@ Port broker internal yang dipakai connector:
 |---|---:|---:|---|---|
 | Phase 3 | `kafka:9095` | `kafka-target:9095` | `SSL` | Raw value |
 | Phase 4 | `kafka:9096` | `kafka-target:9096` | `SASL_SSL` | Raw value |
-| Phase 5 | `kafka:9096` | `kafka-target:9096` | `SASL_SSL` | ConfigProvider reference |
+| Phase 5 | `kafka:9096` | `kafka-target:9096` | `SASL_SSL` | ConfigProvider reference + optional upload |
 
 > Penting: `source.cluster.bootstrap.servers` dan `target.cluster.bootstrap.servers` adalah alamat dari dalam network Podman/Compose, bukan dari browser. Jangan isi `localhost:19092` atau `localhost:29092` untuk connector.
 
@@ -125,6 +128,29 @@ cd "/home/andhika/Python/Data Engineering/unem-cdc-dashboard"
 
 Lalu recreate stack target agar Kafka Connect membaca env ConfigProvider terbaru.
 
+Shared upload directory untuk file picker/upload sudah siap:
+
+```bash
+cd "/home/andhika/Python/Data Engineering/unem-cdc-dashboard"
+mkdir -p uploads/connect-secrets
+
+cd "/home/andhika/Python/Data Engineering/kafka_sink"
+podman compose up -d --force-recreate kconnect-target
+
+podman exec kconnect-target sh -lc '
+ls -ld /kafka/secrets/uploads
+test -r /kafka/secrets/uploads && echo UPLOAD_MOUNT_OK
+'
+```
+
+Expected:
+
+```text
+UPLOAD_MOUNT_OK
+```
+
+> Backend dashboard menulis file ke `uploads/connect-secrets`; Kafka Connect target membaca directory yang sama sebagai `/kafka/secrets/uploads`.
+
 Jika dashboard backend jalan langsung di host, field Kafka Connect di UI:
 
 | Field | Value |
@@ -192,6 +218,24 @@ sed "s#/kafka/secrets#/etc/kafka/secrets#g" /etc/kafka/secrets/source-sasl-ssl-c
   --command-config /tmp/source-sasl-ssl.properties \
   --create --if-not-exists \
   --topic demo.phase5.configprovider \
+  --partitions 1 \
+  --replication-factor 1
+'
+```
+
+### 3.4 Topic Phase 5 SASL_SSL + Upload JKS
+
+```bash
+cd "/home/andhika/Python/Data Engineering/cdc-engine-lineage"
+
+podman compose exec kafka bash -lc '
+sed "s#/kafka/secrets#/etc/kafka/secrets#g" /etc/kafka/secrets/source-sasl-ssl-client.properties > /tmp/source-sasl-ssl.properties
+
+/opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server kafka:9096 \
+  --command-config /tmp/source-sasl-ssl.properties \
+  --create --if-not-exists \
+  --topic demo.phase5.upload \
   --partitions 1 \
   --replication-factor 1
 '
@@ -765,46 +809,231 @@ Bukti demo Phase 5:
 - Kafka Connect berhasil resolve reference dari `/kafka/secrets/source.properties` dan `/kafka/secrets/target.properties`.
 - Message source masuk target lewat `SASL_SSL`.
 
-### 6.11 Keputusan File Picker JKS
+### 6.11 Varian Demo Phase 5 — Upload JKS dari UI
 
-Untuk demo dan implementasi sekarang, **tidak ada file picker JKS di browser**.
+> Varian ini membuktikan user bisa memilih file JKS dari browser. Backend menyimpan file ke shared directory, lalu UI otomatis mengisi path Kafka Connect. Password tetap pakai Raw Value atau ConfigProvider Reference seperti fitur existing.
 
-Alasan teknis:
+Yang berubah dibanding 6.5/6.6:
 
-- Kafka Connect yang membaca JKS, bukan browser.
-- Browser hanya punya file lokal user; Kafka Connect butuh file di filesystem container/server.
-- Kalau UI memilih file lokal, file itu tetap belum ada di container Kafka Connect.
+- `SSL Truststore Location` tidak diketik manual.
+- User klik file picker pada field truststore, upload file JKS, lalu path otomatis menjadi `/kafka/secrets/uploads/...`.
+- `Credential Input Mode` tetap bisa `ConfigProvider Reference`.
 
-Flow yang benar sekarang:
+### 6.11.1 Upload Source Truststore dari UI
 
-1. Admin/client memberi file JKS.
-2. Operator menaruh/mount file JKS ke container Kafka Connect.
-3. UI menerima path container di field `SSL Truststore Location` / `SSL Keystore Location`.
-4. Password memakai raw value atau ConfigProvider reference.
+Di **Source Kafka Security**:
 
-Contoh untuk client baru:
+| UI Field | Value |
+|---|---|
+| Security Protocol | `SASL_SSL` |
+| Credential Input Mode | `ConfigProvider Reference` |
+| SASL Mechanism | `PLAIN` |
+| SASL JAAS Config Reference | `${file:/kafka/secrets/source.properties:sasl.jaas.config}` |
+| SSL Truststore Location | kosong dulu, nanti auto-filled setelah upload |
+| Upload Truststore | pilih file `source.truststore.jks` |
+| SSL Truststore Password Reference | `${file:/kafka/secrets/source.properties:truststore.password}` |
+| SSL Truststore Type | `JKS` |
+| SSL Endpoint Identification Algorithm | `https` |
+
+Setelah upload sukses, field `SSL Truststore Location` otomatis berisi kira-kira:
 
 ```text
-SSL Truststore Location:
-/kafka/secrets/client-a/source.truststore.jks
-
-SSL Truststore Password Reference:
-${file:/kafka/secrets/client-a.properties:truststore.password}
-
-SASL JAAS Config Reference:
-${file:/kafka/secrets/client-a.properties:sasl.jaas.config}
+/kafka/secrets/uploads/source-truststore-20260621T120300Z-a1b2c3d4.jks
 ```
 
-Jika nanti tetap ingin file picker/upload JKS, desain tambahannya:
+### 6.11.2 Upload Target Truststore dari UI
 
-1. Tambah endpoint backend upload file secret.
-2. Mount folder secret Kafka Connect sebagai writable volume.
-3. Backend simpan file ke folder yang sama dengan mount Connect.
-4. Backend return path container, misalnya `/kafka/secrets/uploads/client-a/source.truststore.jks`.
-5. UI auto-fill `SSL Truststore Location` dari path itu.
-6. Tambah validasi ukuran file, ekstensi, permission, overwrite policy, dan audit log.
+Di **Target Kafka Security**:
 
-Untuk production, lebih aman pakai secret management/mount dari platform deploy daripada upload JKS lewat browser.
+| UI Field | Value |
+|---|---|
+| Security Protocol | `SASL_SSL` |
+| Credential Input Mode | `ConfigProvider Reference` |
+| SASL Mechanism | `PLAIN` |
+| SASL JAAS Config Reference | `${file:/kafka/secrets/target.properties:sasl.jaas.config}` |
+| SSL Truststore Location | kosong dulu, nanti auto-filled setelah upload |
+| Upload Truststore | pilih file `target.truststore.jks` |
+| SSL Truststore Password Reference | `${file:/kafka/secrets/target.properties:truststore.password}` |
+| SSL Truststore Type | `JKS` |
+| SSL Endpoint Identification Algorithm | `https` |
+
+Setelah upload sukses, field `SSL Truststore Location` otomatis berisi kira-kira:
+
+```text
+/kafka/secrets/uploads/target-truststore-20260621T120310Z-f9e8d7c6.jks
+```
+
+### 6.11.3 Main Field untuk Connector Upload
+
+Gunakan connector baru agar tidak bentrok dengan demo sebelumnya:
+
+| UI Field | Value |
+|---|---|
+| Nama Sink Target | `phase5-upload-target` |
+| Output Format | `Source/Normal` |
+| Nama Connector | `mirror-phase5-upload` |
+| Source Cluster Bootstrap Servers | `kafka:9096` |
+| Target Cluster Bootstrap Servers | `kafka-target:9096` |
+| Topik Kafka | `demo.phase5.upload` |
+| Key Converter | `org.apache.kafka.connect.converters.ByteArrayConverter` |
+| Value Converter | `org.apache.kafka.connect.converters.ByteArrayConverter` |
+
+Submit connector.
+
+Cek status:
+
+```bash
+curl -s http://localhost:8084/connectors/mirror-phase5-upload/status | jq
+```
+
+Expected:
+
+```json
+{
+  "name": "mirror-phase5-upload",
+  "connector": {
+    "state": "RUNNING"
+  }
+}
+```
+
+### 6.11.4 Validasi Config Memakai Uploaded Path dan Reference
+
+```bash
+curl -s http://localhost:8084/connectors/mirror-phase5-upload/config | jq -r '
+"source truststore location: \(.["source.cluster.ssl.truststore.location"])",
+"target truststore location: \(.["target.cluster.ssl.truststore.location"])",
+"source truststore password: \(.["source.cluster.ssl.truststore.password"])",
+"target truststore password: \(.["target.cluster.ssl.truststore.password"])"
+'
+```
+
+Expected:
+
+```text
+source truststore location: /kafka/secrets/uploads/source-truststore-...
+target truststore location: /kafka/secrets/uploads/target-truststore-...
+source truststore password: ${file:/kafka/secrets/source.properties:truststore.password}
+target truststore password: ${file:/kafka/secrets/target.properties:truststore.password}
+```
+
+Bukti penting:
+
+- Location berasal dari upload path `/kafka/secrets/uploads/...`.
+- Password tetap reference `${file:...}`.
+- Tidak ada raw `changeit` di connector config untuk truststore password.
+
+### 6.11.5 Produce Message untuk Connector Upload
+
+```bash
+cd "/home/andhika/Python/Data Engineering/cdc-engine-lineage"
+
+podman compose exec kafka bash -lc '
+sed "s#/kafka/secrets#/etc/kafka/secrets#g" /etc/kafka/secrets/source-sasl-ssl-client.properties > /tmp/source-sasl-ssl.properties
+
+printf "{\"id\":502,\"phase\":\"5\",\"protocol\":\"SASL_SSL\",\"secretMode\":\"UploadedTruststore\",\"amount\":175000}\n" \
+| /opt/kafka/bin/kafka-console-producer.sh \
+  --bootstrap-server kafka:9096 \
+  --producer.config /tmp/source-sasl-ssl.properties \
+  --topic demo.phase5.upload
+'
+```
+
+### 6.11.6 Consume Message dari Target
+
+```bash
+cd "/home/andhika/Python/Data Engineering/kafka_sink"
+
+podman compose exec kafka-target bash -lc '
+sed "s#/kafka/secrets#/etc/kafka/secrets#g" /etc/kafka/secrets/target-sasl-ssl-client.properties > /tmp/target-sasl-ssl.properties
+
+/opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server kafka-target:9096 \
+  --consumer.config /tmp/target-sasl-ssl.properties \
+  --topic demo.phase5.upload \
+  --from-beginning \
+  --max-messages 1 \
+  --timeout-ms 20000
+'
+```
+
+Expected output:
+
+```json
+{"id":502,"phase":"5","protocol":"SASL_SSL","secretMode":"UploadedTruststore","amount":175000}
+```
+
+### 6.12 Uji Upload Backend via curl (Opsional)
+
+Kalau ingin test upload tanpa UI, gunakan endpoint dashboard.
+
+Jika backend jalan lokal langsung:
+
+```bash
+cd "/home/andhika/Python/Data Engineering/unem-cdc-dashboard"
+
+curl -s -X POST http://localhost:8000/connectors/secrets/upload \
+  -F cluster=source \
+  -F store_kind=truststore \
+  -F file=@../kafka_sink/secrets/source.truststore.jks | jq
+```
+
+Jika lewat frontend compose/Nginx:
+
+```bash
+cd "/home/andhika/Python/Data Engineering/unem-cdc-dashboard"
+
+curl -s -X POST http://localhost:8085/api/connectors/secrets/upload \
+  -F cluster=source \
+  -F store_kind=truststore \
+  -F file=@../kafka_sink/secrets/source.truststore.jks | jq
+```
+
+Expected response:
+
+```json
+{
+  "filename": "source-truststore-20260621T120300Z-a1b2c3d4.jks",
+  "connectPath": "/kafka/secrets/uploads/source-truststore-20260621T120300Z-a1b2c3d4.jks",
+  "size": 12345,
+  "cluster": "source",
+  "storeKind": "truststore"
+}
+```
+
+Cek file terlihat di `kconnect-target`:
+
+```bash
+podman exec kconnect-target sh -lc '
+ls -l /kafka/secrets/uploads
+'
+```
+
+### 6.13 Cara Kerja File Picker / Upload JKS
+
+File picker sekarang **bisa dipakai**, dengan batasan yang jelas:
+
+```text
+browser pilih file
+  -> backend dashboard menerima upload
+  -> backend simpan ke uploads/connect-secrets
+  -> kconnect-target membaca file yang sama di /kafka/secrets/uploads
+  -> UI mengisi SSL Truststore/Keystore Location dengan path container
+```
+
+Yang tetap tidak berubah:
+
+- Manual path masih bisa diketik langsung.
+- Raw Value masih bisa dipakai untuk password.
+- ConfigProvider Reference masih bisa dipakai untuk password/JAAS.
+- Upload truststore/keystore tidak otomatis menyimpan password.
+
+Untuk client baru, user bisa memilih salah satu:
+
+1. **Manual mount**: admin mount JKS ke Kafka Connect lalu isi path manual.
+2. **Upload via UI**: user upload JKS, UI auto-fill `/kafka/secrets/uploads/...`.
+
+Untuk production, pastikan dashboard upload directory dan Kafka Connect mount diarahkan ke storage yang sama dan permission-nya benar.
 
 ## 7. Varian Demo dengan Topic Database CDC
 
@@ -950,6 +1179,7 @@ curl -s -X DELETE http://localhost:8084/connectors/mirror-phase3-ssl
 curl -s -X DELETE http://localhost:8084/connectors/mirror-phase4-saslssl-flat
 curl -s -X DELETE http://localhost:8084/connectors/mirror-phase4-saslssl-wrong
 curl -s -X DELETE http://localhost:8084/connectors/mirror-phase5-configprovider
+curl -s -X DELETE http://localhost:8084/connectors/mirror-phase5-upload
 ```
 
 Hapus topic demo jika perlu:
@@ -978,6 +1208,12 @@ sed "s#/kafka/secrets#/etc/kafka/secrets#g" /etc/kafka/secrets/source-sasl-ssl-c
   --command-config /tmp/source-sasl-ssl.properties \
   --delete --if-exists \
   --topic demo.phase5.configprovider
+
+/opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server kafka:9096 \
+  --command-config /tmp/source-sasl-ssl.properties \
+  --delete --if-exists \
+  --topic demo.phase5.upload
 '
 ```
 
@@ -1113,6 +1349,48 @@ Jika env belum ada, recreate `kconnect-target` setelah compose update.
 
 Jika file belum ada, jalankan `./scripts/generate-dev-kafka-certs.sh` dari repo dashboard.
 
+### 9.7 Upload sukses tapi Connect file not found
+
+Penyebab umum: backend dan `kconnect-target` tidak memakai shared directory yang sama.
+
+Cek backend upload directory di host:
+
+```bash
+cd "/home/andhika/Python/Data Engineering/unem-cdc-dashboard"
+ls -l uploads/connect-secrets
+```
+
+Cek mount di Kafka Connect target:
+
+```bash
+podman exec kconnect-target sh -lc '
+ls -l /kafka/secrets/uploads
+test -r /kafka/secrets/uploads && echo UPLOAD_MOUNT_OK
+'
+```
+
+Jika `/kafka/secrets/uploads` kosong atau tidak ada:
+
+1. Pastikan `../unem-cdc-dashboard/uploads/connect-secrets:/kafka/secrets/uploads:ro,z` ada di `kafka_sink/docker-compose.yml`.
+2. Jalankan `mkdir -p uploads/connect-secrets` di repo dashboard.
+3. Recreate `kconnect-target`.
+
+### 9.8 Upload ditolak karena ekstensi / ukuran
+
+Backend hanya menerima ekstensi ini:
+
+```text
+.jks, .p12, .pfx, .pem, .crt, .cer
+```
+
+Default max upload: `10 MiB`.
+
+Jika perlu ubah batas:
+
+```text
+CONNECT_SECRET_MAX_UPLOAD_BYTES=20971520
+```
+
 ---
 
 ## 10. Checklist Bukti Demo
@@ -1145,4 +1423,7 @@ Phase 5 ConfigProvider:
 - [ ] Connector `mirror-phase5-configprovider` status `RUNNING`.
 - [ ] Connector config berisi `${file:...}`, bukan `source-pass`, `target-pass`, atau `changeit`.
 - [ ] Target consumer baca message dari topic `demo.phase5.configprovider`.
-- [ ] Tidak ada file picker JKS; JKS dipasang lewat mount/copy ke Kafka Connect container.
+- [ ] Optional upload JKS bisa auto-fill `/kafka/secrets/uploads/...`.
+- [ ] Connector `mirror-phase5-upload` status `RUNNING` saat memakai uploaded truststore path.
+- [ ] Target consumer baca message dari topic `demo.phase5.upload`.
+- [ ] Manual path tetap bisa dipakai walau fitur upload tersedia.

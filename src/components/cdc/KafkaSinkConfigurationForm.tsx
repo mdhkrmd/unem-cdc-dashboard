@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, Lock, Settings, Send, Unlock } from "lucide-react";
+import { ChevronDown, Lock, Settings, Send, Unlock, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -35,6 +35,9 @@ type FlatPluginStatus = "idle" | "checking" | "available" | "missing" | "error";
 type SecurityProtocol = "PLAINTEXT" | "SSL" | "SASL_PLAINTEXT" | "SASL_SSL";
 type SaslMechanism = "PLAIN" | "SCRAM-SHA-256" | "SCRAM-SHA-512";
 type CredentialInputMode = "raw" | "config_provider";
+type StoreKind = "truststore" | "keystore";
+type StoreLocationKey = "sslTruststoreLocation" | "sslKeystoreLocation";
+type StoreUploadKey = "source-truststore" | "source-keystore" | "target-truststore" | "target-keystore";
 
 interface ClusterSecurityConfig {
   securityProtocol: SecurityProtocol;
@@ -62,6 +65,17 @@ interface FieldDefinition {
   label: string;
   required: boolean;
   type?: "text" | "password";
+}
+
+interface StoreUploadState {
+  file?: File;
+  uploading: boolean;
+}
+
+interface SecretUploadResponse {
+  connectPath?: string;
+  filename?: string;
+  detail?: unknown;
 }
 
 const kafkaSinkFieldHoverDocs: Record<string, string> = {
@@ -317,6 +331,11 @@ const credentialValue = (security: ClusterSecurityConfig, rawValue: string, refe
 const secretReferencePlaceholder = (cluster: "source" | "target", key: string) =>
   `\${file:/kafka/secrets/${cluster}.properties:${key}}`;
 
+const storeUploadKey = (cluster: "source" | "target", storeKind: StoreKind): StoreUploadKey =>
+  `${cluster}-${storeKind}` as StoreUploadKey;
+
+const storeKindLabel = (storeKind: StoreKind) => storeKind === "truststore" ? "Truststore" : "Keystore";
+
 const isSaslProtocol = (protocol: SecurityProtocol) => protocol === "SASL_PLAINTEXT" || protocol === "SASL_SSL";
 const isSslProtocol = (protocol: SecurityProtocol) => protocol === "SSL" || protocol === "SASL_SSL";
 
@@ -526,6 +545,7 @@ export function KafkaSinkConfigurationForm({
   const [targetSecurity, setTargetSecurity] = useState<ClusterSecurityConfig>(() =>
     createInitialClusterSecurity("target", initialValues)
   );
+  const [storeUploads, setStoreUploads] = useState<Partial<Record<StoreUploadKey, StoreUploadState>>>({});
 
   const allKnownFieldKeys = useMemo(
     () => new Set(["name", ...Object.keys(defaultConfig), ...Object.keys(flatJsonDefaults), ...kafkaSecurityConfigKeys]),
@@ -618,6 +638,76 @@ export function KafkaSinkConfigurationForm({
     }));
   };
 
+  const updateStoreUploadFile = (cluster: "source" | "target", storeKind: StoreKind, file?: File) => {
+    const key = storeUploadKey(cluster, storeKind);
+    setStoreUploads((prev) => ({
+      ...prev,
+      [key]: {
+        ...prev[key],
+        file,
+        uploading: prev[key]?.uploading ?? false,
+      },
+    }));
+  };
+
+  const setStoreUploadLoading = (key: StoreUploadKey, uploading: boolean) => {
+    setStoreUploads((prev) => ({
+      ...prev,
+      [key]: {
+        ...prev[key],
+        uploading,
+      },
+    }));
+  };
+
+  const uploadStoreFile = async (
+    cluster: "source" | "target",
+    storeKind: StoreKind,
+    locationKey: StoreLocationKey
+  ) => {
+    const key = storeUploadKey(cluster, storeKind);
+    const selectedFile = storeUploads[key]?.file;
+    const label = storeKindLabel(storeKind);
+
+    if (!selectedFile) {
+      toast.error(`Pilih file ${label} terlebih dahulu`);
+      return;
+    }
+
+    try {
+      setStoreUploadLoading(key, true);
+      const formData = new FormData();
+      formData.append("file", selectedFile);
+      formData.append("cluster", cluster);
+      formData.append("store_kind", storeKind);
+
+      const response = await fetch(apiUrl("/connectors/secrets/upload"), {
+        method: "POST",
+        body: formData,
+      });
+      const data: SecretUploadResponse = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        const detail = data?.detail;
+        const message = typeof detail === "string"
+          ? detail
+          : `Gagal upload ${label}`;
+        throw new Error(message);
+      }
+
+      if (!data?.connectPath) {
+        throw new Error("Response upload tidak memiliki connectPath");
+      }
+
+      updateClusterSecurity(cluster, locationKey, data.connectPath);
+      toast.success(`${label} berhasil di-upload dan path Kafka Connect sudah diisi`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : `Gagal upload ${label}`);
+    } finally {
+      setStoreUploadLoading(key, false);
+    }
+  };
+
   const validateClusterSecurity = (clusterLabel: string, security: ClusterSecurityConfig) => {
     const useConfigProvider = security.credentialInputMode === "config_provider";
 
@@ -682,6 +772,64 @@ export function KafkaSinkConfigurationForm({
       />
     </div>
   );
+
+  const renderStoreLocationInput = (
+    cluster: "source" | "target",
+    security: ClusterSecurityConfig,
+    key: StoreLocationKey,
+    label: string,
+    storeKind: StoreKind,
+    placeholder: string
+  ) => {
+    const uploadKey = storeUploadKey(cluster, storeKind);
+    const uploadState = storeUploads[uploadKey];
+    const selectedFile = uploadState?.file;
+    const isUploading = uploadState?.uploading ?? false;
+    const uploadLabel = storeKindLabel(storeKind);
+
+    return (
+      <div className="md:col-span-2">
+        <Label className="text-xs font-medium text-muted-foreground font-mono">{label}</Label>
+        <Input
+          type="text"
+          className="mt-1 bg-background font-mono text-sm"
+          value={`${security[key]}`}
+          onChange={(event) => updateClusterSecurity(cluster, key, event.target.value)}
+          placeholder={placeholder}
+        />
+        <div className="mt-2 rounded-md border border-dashed border-border/70 bg-background/60 p-2">
+          <div className="flex flex-col gap-2 md:flex-row md:items-center">
+            <Input
+              type="file"
+              accept=".jks,.p12,.pfx,.pem,.crt,.cer"
+              className="bg-background text-xs"
+              disabled={isUploading}
+              onChange={(event) => updateStoreUploadFile(cluster, storeKind, event.target.files?.[0])}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              disabled={isUploading || !selectedFile}
+              onClick={() => uploadStoreFile(cluster, storeKind, key)}
+            >
+              <Upload className="mr-2 h-4 w-4" />
+              {isUploading ? "Uploading..." : `Upload ${uploadLabel}`}
+            </Button>
+          </div>
+          <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+            Upload optional. Manual path tetap bisa dipakai dan diedit. Upload hanya mengisi path Kafka Connect, tidak mengubah password/raw/reference.
+          </p>
+          {selectedFile ? (
+            <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+              File dipilih: <span className="font-mono">{selectedFile.name}</span>
+            </p>
+          ) : null}
+        </div>
+      </div>
+    );
+  };
 
   const renderSecuritySection = (
     cluster: "source" | "target",
@@ -807,7 +955,14 @@ export function KafkaSinkConfigurationForm({
 
         {isSslProtocol(security.securityProtocol) ? (
           <>
-            {renderSecurityInput(cluster, security, "sslTruststoreLocation", "SSL Truststore Location", "text", "/kafka/secrets/truststore.jks")}
+            {renderStoreLocationInput(
+              cluster,
+              security,
+              "sslTruststoreLocation",
+              "SSL Truststore Location",
+              "truststore",
+              "/kafka/secrets/truststore.jks"
+            )}
             {security.credentialInputMode === "config_provider"
               ? renderSecurityInput(
                 cluster,
@@ -819,7 +974,14 @@ export function KafkaSinkConfigurationForm({
               )
               : renderSecurityInput(cluster, security, "sslTruststorePassword", "SSL Truststore Password", "password", "changeit")}
             {renderSecurityInput(cluster, security, "sslTruststoreType", "SSL Truststore Type", "text", "JKS")}
-            {renderSecurityInput(cluster, security, "sslKeystoreLocation", "SSL Keystore Location", "text", "/kafka/secrets/keystore.jks")}
+            {renderStoreLocationInput(
+              cluster,
+              security,
+              "sslKeystoreLocation",
+              "SSL Keystore Location",
+              "keystore",
+              "/kafka/secrets/keystore.jks"
+            )}
             {security.credentialInputMode === "config_provider"
               ? renderSecurityInput(
                 cluster,

@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
@@ -12,6 +12,7 @@ from sink_registry import (
     update_sink_target,
 )
 import os
+import secrets
 from pathlib import Path
 from datetime import datetime
 
@@ -84,6 +85,95 @@ class SinkTargetRequest(BaseModel):
 
 FLAT_JSON_TRANSFORM_CLASS = "com.cdc.connect.transforms.JsonDebeziumFlatten$Value"
 FLAT_JSON_TRANSFORM_ALIAS = "jsonflatten"
+CONNECT_SECRET_DEFAULT_EXTENSIONS = ".jks,.p12,.pfx,.pem,.crt,.cer"
+CONNECT_SECRET_DEFAULT_MAX_BYTES = 10 * 1024 * 1024
+CONNECT_SECRET_CHUNK_SIZE = 1024 * 1024
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _connect_secret_upload_dir() -> Path:
+    raw_path = os.getenv("CONNECT_SECRET_UPLOAD_DIR", "").strip()
+    upload_dir = Path(raw_path) if raw_path else PROJECT_ROOT / "uploads" / "connect-secrets"
+    if not upload_dir.is_absolute():
+        upload_dir = PROJECT_ROOT / upload_dir
+    return upload_dir.resolve()
+
+
+def _connect_secret_base_path() -> str:
+    base_path = os.getenv("CONNECT_SECRET_CONNECT_BASE_PATH", "/kafka/secrets/uploads").strip()
+    if not base_path:
+        base_path = "/kafka/secrets/uploads"
+    if not base_path.startswith("/"):
+        base_path = f"/{base_path}"
+    return base_path.rstrip("/")
+
+
+def _connect_secret_allowed_extensions() -> set[str]:
+    raw_extensions = os.getenv(
+        "CONNECT_SECRET_ALLOWED_EXTENSIONS", CONNECT_SECRET_DEFAULT_EXTENSIONS
+    )
+    return {
+        item.strip().lower()
+        for item in raw_extensions.split(",")
+        if item.strip().startswith(".")
+    }
+
+
+def _connect_secret_max_upload_bytes() -> int:
+    raw_value = os.getenv("CONNECT_SECRET_MAX_UPLOAD_BYTES", "").strip()
+    if not raw_value:
+        return CONNECT_SECRET_DEFAULT_MAX_BYTES
+    try:
+        return max(1, int(raw_value))
+    except ValueError:
+        return CONNECT_SECRET_DEFAULT_MAX_BYTES
+
+
+def _connect_secret_extension(filename: str) -> str:
+    extension = Path(filename or "").suffix.lower()
+    if not extension or extension not in _connect_secret_allowed_extensions():
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported secret file extension. Gunakan file .jks, .p12, .pfx, .pem, .crt, atau .cer.",
+        )
+    return extension
+
+
+def _connect_secret_filename(cluster: str, store_kind: str, extension: str) -> str:
+    timestamp = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+    token = secrets.token_hex(4)
+    return f"{cluster}-{store_kind}-{timestamp}-{token}{extension}"
+
+
+async def _write_uploaded_secret_file(file: UploadFile, destination: Path, max_bytes: int) -> int:
+    written = 0
+    try:
+        with destination.open("xb") as output_file:
+            while True:
+                chunk = await file.read(CONNECT_SECRET_CHUNK_SIZE)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > max_bytes:
+                    raise HTTPException(status_code=413, detail="Secret file terlalu besar")
+                output_file.write(chunk)
+    except FileExistsError:
+        raise HTTPException(status_code=409, detail="Secret upload filename conflict. Coba ulangi upload.")
+    except HTTPException:
+        if destination.exists():
+            destination.unlink()
+        raise
+    except Exception as exc:
+        if destination.exists():
+            destination.unlink()
+        raise HTTPException(status_code=500, detail=f"Failed to upload secret file: {exc}")
+
+    if written <= 0:
+        if destination.exists():
+            destination.unlink()
+        raise HTTPException(status_code=400, detail="Secret file kosong")
+
+    return written
 
 
 def _kafka_connect_base_url(connect_url: Optional[str] = None) -> str:
@@ -1374,6 +1464,54 @@ def get_lineage_topic_details(topic: str, connect_url: Optional[str] = None):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/connectors/secrets/upload")
+async def upload_connector_secret(
+    file: UploadFile = File(...),
+    cluster: str = Form(...),
+    store_kind: str = Form(...),
+):
+    normalized_cluster = cluster.strip().lower()
+    normalized_store_kind = store_kind.strip().lower()
+
+    if normalized_cluster not in {"source", "target"}:
+        raise HTTPException(status_code=400, detail="cluster harus source atau target")
+
+    if normalized_store_kind not in {"truststore", "keystore"}:
+        raise HTTPException(status_code=400, detail="store_kind harus truststore atau keystore")
+
+    extension = _connect_secret_extension(file.filename or "")
+    upload_dir = _connect_secret_upload_dir()
+    try:
+        upload_dir.mkdir(parents=True, exist_ok=True)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Upload directory tidak bisa dibuat: {exc}")
+
+    upload_root = upload_dir.resolve()
+    generated_filename = _connect_secret_filename(
+        normalized_cluster, normalized_store_kind, extension
+    )
+    destination = (upload_root / generated_filename).resolve()
+
+    if destination.parent != upload_root:
+        raise HTTPException(status_code=400, detail="Invalid upload path")
+
+    if not os.access(upload_root, os.W_OK):
+        raise HTTPException(status_code=500, detail="Upload directory tidak writable")
+
+    size = await _write_uploaded_secret_file(
+        file, destination, _connect_secret_max_upload_bytes()
+    )
+    connect_base_path = _connect_secret_base_path()
+
+    return {
+        "filename": generated_filename,
+        "connectPath": f"{connect_base_path}/{generated_filename}",
+        "size": size,
+        "cluster": normalized_cluster,
+        "storeKind": normalized_store_kind,
+    }
 
 
 @app.post("/connectors")

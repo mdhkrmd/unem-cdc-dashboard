@@ -15,6 +15,7 @@ dist-ssr
 
 # Generated Kafka dev certs/secrets
 secrets/
+uploads/
 *.jks
 *.p12
 *.key

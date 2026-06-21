@@ -5,6 +5,11 @@ services:
       dockerfile: backend/Dockerfile
     environment:
       KAFKA_CONNECT_URL: ${KAFKA_CONNECT_URL:-http://76.13.192.106:8083}
+      CONNECT_SECRET_UPLOAD_DIR: /app/uploads/connect-secrets
+      CONNECT_SECRET_CONNECT_BASE_PATH: /kafka/secrets/uploads
+      CONNECT_SECRET_MAX_UPLOAD_BYTES: ${CONNECT_SECRET_MAX_UPLOAD_BYTES:-10485760}
+    volumes:
+      - ./uploads/connect-secrets:/app/uploads/connect-secrets:z
     restart: unless-stopped
 
   frontend:
