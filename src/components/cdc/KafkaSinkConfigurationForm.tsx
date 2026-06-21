@@ -34,19 +34,25 @@ type OutputFormat = "normal" | "flat";
 type FlatPluginStatus = "idle" | "checking" | "available" | "missing" | "error";
 type SecurityProtocol = "PLAINTEXT" | "SSL" | "SASL_PLAINTEXT" | "SASL_SSL";
 type SaslMechanism = "PLAIN" | "SCRAM-SHA-256" | "SCRAM-SHA-512";
+type CredentialInputMode = "raw" | "config_provider";
 
 interface ClusterSecurityConfig {
   securityProtocol: SecurityProtocol;
+  credentialInputMode: CredentialInputMode;
   saslMechanism: SaslMechanism;
   saslUsername: string;
   saslPassword: string;
   saslJaasConfig: string;
+  saslJaasConfigReference: string;
   sslTruststoreLocation: string;
   sslTruststorePassword: string;
+  sslTruststorePasswordReference: string;
   sslTruststoreType: string;
   sslKeystoreLocation: string;
   sslKeystorePassword: string;
+  sslKeystorePasswordReference: string;
   sslKeyPassword: string;
+  sslKeyPasswordReference: string;
   sslKeystoreType: string;
   sslEndpointIdentificationAlgorithm: string;
 }
@@ -85,8 +91,9 @@ const kafkaSinkFieldHoverDocs: Record<string, string> = {
   "transforms.jsonFlatten.delete.handling.mode": "rewrite memakai before dan menambah __deleted=true untuk event delete; drop membuang delete; none tidak menandai delete.",
   securityProtocol: "Protocol keamanan Kafka. PLAINTEXT tidak memakai SSL/SASL; SASL_PLAINTEXT memakai login tanpa TLS; SSL memakai TLS; SASL_SSL memakai login + TLS.",
   saslMechanism: "Mekanisme login SASL. PLAIN paling sederhana untuk simulasi; SCRAM lebih umum untuk production.",
+  credentialInputMode: "Raw Value mengirim secret literal ke Kafka Connect. ConfigProvider Reference mengirim placeholder seperti ${file:/kafka/secrets/source.properties:sasl.jaas.config}.",
   saslJaasConfig: "JAAS config manual. Jika kosong, form membuat otomatis dari username/password.",
-  sslTruststoreLocation: "Path truststore di Kafka Connect target/container, bukan path laptop browser.",
+  sslTruststoreLocation: "Path truststore di Kafka Connect target/container, bukan path laptop browser. Mount file JKS dulu ke container Connect.",
   sslKeystoreLocation: "Path keystore di Kafka Connect target/container jika broker meminta client certificate.",
 };
 
@@ -183,18 +190,24 @@ const defaultConfig: Record<string, string> = {
 
 const securityProtocols: SecurityProtocol[] = ["PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL"];
 const saslMechanisms: SaslMechanism[] = ["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"];
+const credentialInputModes: CredentialInputMode[] = ["raw", "config_provider"];
 const defaultClusterSecurity: ClusterSecurityConfig = {
   securityProtocol: "PLAINTEXT",
+  credentialInputMode: "raw",
   saslMechanism: "PLAIN",
   saslUsername: "",
   saslPassword: "",
   saslJaasConfig: "",
+  saslJaasConfigReference: "",
   sslTruststoreLocation: "",
   sslTruststorePassword: "",
+  sslTruststorePasswordReference: "",
   sslTruststoreType: "JKS",
   sslKeystoreLocation: "",
   sslKeystorePassword: "",
+  sslKeystorePasswordReference: "",
   sslKeyPassword: "",
+  sslKeyPasswordReference: "",
   sslKeystoreType: "JKS",
   sslEndpointIdentificationAlgorithm: "https",
 };
@@ -289,6 +302,21 @@ const normalizeSaslMechanism = (value?: string): SaslMechanism => {
     : "PLAIN";
 };
 
+const isConfigProviderReference = (value?: string) => {
+  const trimmed = (value || "").trim();
+  return trimmed.startsWith("${") && trimmed.endsWith("}");
+};
+
+const detectCredentialInputMode = (...values: string[]): CredentialInputMode =>
+  values.some(isConfigProviderReference) ? "config_provider" : "raw";
+
+const credentialValue = (security: ClusterSecurityConfig, rawValue: string, referenceValue: string) => (
+  security.credentialInputMode === "config_provider" ? referenceValue : rawValue
+).trim();
+
+const secretReferencePlaceholder = (cluster: "source" | "target", key: string) =>
+  `\${file:/kafka/secrets/${cluster}.properties:${key}}`;
+
 const isSaslProtocol = (protocol: SecurityProtocol) => protocol === "SASL_PLAINTEXT" || protocol === "SASL_SSL";
 const isSslProtocol = (protocol: SecurityProtocol) => protocol === "SSL" || protocol === "SASL_SSL";
 
@@ -299,26 +327,44 @@ const createInitialClusterSecurity = (
   values?: Record<string, string>
 ): ClusterSecurityConfig => {
   const jaasConfig = values?.[clusterKey(cluster, "sasl.jaas.config")] || "";
+  const truststorePassword = values?.[clusterKey(cluster, "ssl.truststore.password")] || "";
+  const keystorePassword = values?.[clusterKey(cluster, "ssl.keystore.password")] || "";
+  const keyPassword = values?.[clusterKey(cluster, "ssl.key.password")] || "";
+  const credentialInputMode = detectCredentialInputMode(
+    jaasConfig,
+    truststorePassword,
+    keystorePassword,
+    keyPassword
+  );
 
   return {
     ...defaultClusterSecurity,
     securityProtocol: normalizeSecurityProtocol(values?.[clusterKey(cluster, "security.protocol")]),
+    credentialInputMode,
     saslMechanism: normalizeSaslMechanism(values?.[clusterKey(cluster, "sasl.mechanism")]),
-    saslUsername: parseJaasField(jaasConfig, "username"),
-    saslPassword: parseJaasField(jaasConfig, "password"),
-    saslJaasConfig: jaasConfig,
+    saslUsername: credentialInputMode === "raw" ? parseJaasField(jaasConfig, "username") : "",
+    saslPassword: credentialInputMode === "raw" ? parseJaasField(jaasConfig, "password") : "",
+    saslJaasConfig: credentialInputMode === "raw" ? jaasConfig : "",
+    saslJaasConfigReference: isConfigProviderReference(jaasConfig) ? jaasConfig : "",
     sslTruststoreLocation: values?.[clusterKey(cluster, "ssl.truststore.location")] || "",
-    sslTruststorePassword: values?.[clusterKey(cluster, "ssl.truststore.password")] || "",
+    sslTruststorePassword: isConfigProviderReference(truststorePassword) ? "" : truststorePassword,
+    sslTruststorePasswordReference: isConfigProviderReference(truststorePassword) ? truststorePassword : "",
     sslTruststoreType: values?.[clusterKey(cluster, "ssl.truststore.type")] || "JKS",
     sslKeystoreLocation: values?.[clusterKey(cluster, "ssl.keystore.location")] || "",
-    sslKeystorePassword: values?.[clusterKey(cluster, "ssl.keystore.password")] || "",
-    sslKeyPassword: values?.[clusterKey(cluster, "ssl.key.password")] || "",
+    sslKeystorePassword: isConfigProviderReference(keystorePassword) ? "" : keystorePassword,
+    sslKeystorePasswordReference: isConfigProviderReference(keystorePassword) ? keystorePassword : "",
+    sslKeyPassword: isConfigProviderReference(keyPassword) ? "" : keyPassword,
+    sslKeyPasswordReference: isConfigProviderReference(keyPassword) ? keyPassword : "",
     sslKeystoreType: values?.[clusterKey(cluster, "ssl.keystore.type")] || "JKS",
     sslEndpointIdentificationAlgorithm: values?.[clusterKey(cluster, "ssl.endpoint.identification.algorithm")] || "https",
   };
 };
 
 const buildSaslJaasConfig = (security: ClusterSecurityConfig) => {
+  if (security.credentialInputMode === "config_provider") {
+    return security.saslJaasConfigReference.trim();
+  }
+
   if (security.saslJaasConfig.trim()) {
     return security.saslJaasConfig.trim();
   }
@@ -348,11 +394,23 @@ const buildClusterSecurityConfig = (
   if (isSslProtocol(security.securityProtocol)) {
     const sslFields: Array<[string, string]> = [
       ["ssl.truststore.location", security.sslTruststoreLocation],
-      ["ssl.truststore.password", security.sslTruststorePassword],
+      ["ssl.truststore.password", credentialValue(
+        security,
+        security.sslTruststorePassword,
+        security.sslTruststorePasswordReference
+      )],
       ["ssl.truststore.type", security.sslTruststoreType],
       ["ssl.keystore.location", security.sslKeystoreLocation],
-      ["ssl.keystore.password", security.sslKeystorePassword],
-      ["ssl.key.password", security.sslKeyPassword],
+      ["ssl.keystore.password", credentialValue(
+        security,
+        security.sslKeystorePassword,
+        security.sslKeystorePasswordReference
+      )],
+      ["ssl.key.password", credentialValue(
+        security,
+        security.sslKeyPassword,
+        security.sslKeyPasswordReference
+      )],
       ["ssl.keystore.type", security.sslKeystoreType],
       ["ssl.endpoint.identification.algorithm", security.sslEndpointIdentificationAlgorithm],
     ];
@@ -561,13 +619,20 @@ export function KafkaSinkConfigurationForm({
   };
 
   const validateClusterSecurity = (clusterLabel: string, security: ClusterSecurityConfig) => {
+    const useConfigProvider = security.credentialInputMode === "config_provider";
+
     if (isSaslProtocol(security.securityProtocol)) {
       if (!security.saslMechanism.trim()) {
         toast.error(`${clusterLabel} SASL mechanism wajib diisi`);
         return false;
       }
 
-      if (!security.saslJaasConfig.trim() && (!security.saslUsername.trim() || !security.saslPassword.trim())) {
+      if (useConfigProvider) {
+        if (!security.saslJaasConfigReference.trim()) {
+          toast.error(`${clusterLabel} SASL JAAS ConfigProvider reference wajib diisi`);
+          return false;
+        }
+      } else if (!security.saslJaasConfig.trim() && (!security.saslUsername.trim() || !security.saslPassword.trim())) {
         toast.error(`${clusterLabel} SASL wajib memiliki JAAS config atau username/password`);
         return false;
       }
@@ -579,7 +644,12 @@ export function KafkaSinkConfigurationForm({
         return false;
       }
 
-      if (!security.sslTruststorePassword.trim()) {
+      if (useConfigProvider) {
+        if (!security.sslTruststorePasswordReference.trim()) {
+          toast.error(`${clusterLabel} SSL truststore password ConfigProvider reference wajib diisi`);
+          return false;
+        }
+      } else if (!security.sslTruststorePassword.trim()) {
         toast.error(`${clusterLabel} SSL truststore password wajib diisi`);
         return false;
       }
@@ -631,7 +701,7 @@ export function KafkaSinkConfigurationForm({
           </TooltipContent>
         </Tooltip>
         <p className="mt-1 text-xs text-muted-foreground">
-          Default PLAINTEXT tidak mengirim config keamanan. Path SSL harus path di Kafka Connect target/container.
+          Default PLAINTEXT tidak mengirim config keamanan. Path JKS harus path di Kafka Connect target/container; mount file dulu sebelum dipakai.
         </p>
       </div>
 
@@ -653,6 +723,39 @@ export function KafkaSinkConfigurationForm({
           </Select>
         </div>
 
+        {security.securityProtocol !== "PLAINTEXT" ? (
+          <div>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Label className="text-xs font-medium text-muted-foreground font-mono decoration-dotted underline-offset-4 hover:underline">
+                  Credential Input Mode
+                </Label>
+              </TooltipTrigger>
+              <TooltipContent side="top" align="start" className="max-w-xs text-xs leading-5">
+                {kafkaSinkFieldHoverDocs.credentialInputMode}
+              </TooltipContent>
+            </Tooltip>
+            <Select
+              value={security.credentialInputMode}
+              onValueChange={(value) => updateClusterSecurity(cluster, "credentialInputMode", value)}
+            >
+              <SelectTrigger className="mt-1 bg-background font-mono text-sm">
+                <SelectValue placeholder="Credential input mode" />
+              </SelectTrigger>
+              <SelectContent>
+                {credentialInputModes.map((inputMode) => (
+                  <SelectItem key={`${cluster}-${inputMode}`} value={inputMode}>
+                    {inputMode === "raw" ? "Raw Value" : "ConfigProvider Reference"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+              ConfigProvider mengirim reference saja, misal {secretReferencePlaceholder(cluster, "sasl.jaas.config")}. Kafka Connect harus enable file provider.
+            </p>
+          </div>
+        ) : null}
+
         {isSaslProtocol(security.securityProtocol) ? (
           <div>
             <Label className="text-xs font-medium text-muted-foreground font-mono">SASL Mechanism</Label>
@@ -673,30 +776,70 @@ export function KafkaSinkConfigurationForm({
         ) : null}
 
         {isSaslProtocol(security.securityProtocol) ? (
-          <>
-            {renderSecurityInput(cluster, security, "saslUsername", "SASL Username", "text", "user")}
-            {renderSecurityInput(cluster, security, "saslPassword", "SASL Password", "password", "password")}
+          security.credentialInputMode === "config_provider" ? (
             <div className="md:col-span-2">
               {renderSecurityInput(
                 cluster,
                 security,
-                "saslJaasConfig",
-                "SASL JAAS Config (advanced/manual)",
-                "password",
-                "Kosongkan untuk auto-generate dari username/password"
+                "saslJaasConfigReference",
+                "SASL JAAS Config Reference",
+                "text",
+                secretReferencePlaceholder(cluster, "sasl.jaas.config")
               )}
             </div>
-          </>
+          ) : (
+            <>
+              {renderSecurityInput(cluster, security, "saslUsername", "SASL Username", "text", "user")}
+              {renderSecurityInput(cluster, security, "saslPassword", "SASL Password", "password", "password")}
+              <div className="md:col-span-2">
+                {renderSecurityInput(
+                  cluster,
+                  security,
+                  "saslJaasConfig",
+                  "SASL JAAS Config (advanced/manual)",
+                  "password",
+                  "Kosongkan untuk auto-generate dari username/password"
+                )}
+              </div>
+            </>
+          )
         ) : null}
 
         {isSslProtocol(security.securityProtocol) ? (
           <>
             {renderSecurityInput(cluster, security, "sslTruststoreLocation", "SSL Truststore Location", "text", "/kafka/secrets/truststore.jks")}
-            {renderSecurityInput(cluster, security, "sslTruststorePassword", "SSL Truststore Password", "password", "changeit")}
+            {security.credentialInputMode === "config_provider"
+              ? renderSecurityInput(
+                cluster,
+                security,
+                "sslTruststorePasswordReference",
+                "SSL Truststore Password Reference",
+                "text",
+                secretReferencePlaceholder(cluster, "truststore.password")
+              )
+              : renderSecurityInput(cluster, security, "sslTruststorePassword", "SSL Truststore Password", "password", "changeit")}
             {renderSecurityInput(cluster, security, "sslTruststoreType", "SSL Truststore Type", "text", "JKS")}
             {renderSecurityInput(cluster, security, "sslKeystoreLocation", "SSL Keystore Location", "text", "/kafka/secrets/keystore.jks")}
-            {renderSecurityInput(cluster, security, "sslKeystorePassword", "SSL Keystore Password", "password", "changeit")}
-            {renderSecurityInput(cluster, security, "sslKeyPassword", "SSL Key Password", "password", "changeit")}
+            {security.credentialInputMode === "config_provider"
+              ? renderSecurityInput(
+                cluster,
+                security,
+                "sslKeystorePasswordReference",
+                "SSL Keystore Password Reference",
+                "text",
+                secretReferencePlaceholder(cluster, "keystore.password")
+              )
+              : renderSecurityInput(cluster, security, "sslKeystorePassword", "SSL Keystore Password", "password", "changeit")}
+            {security.credentialInputMode === "config_provider"
+              ? renderSecurityInput(
+                cluster,
+                security,
+                "sslKeyPasswordReference",
+                "SSL Key Password Reference",
+                "text",
+                secretReferencePlaceholder(cluster, "key.password")
+              )
+              : renderSecurityInput(cluster, security, "sslKeyPassword", "SSL Key Password", "password", "changeit")}
             {renderSecurityInput(cluster, security, "sslKeystoreType", "SSL Keystore Type", "text", "JKS")}
             {renderSecurityInput(cluster, security, "sslEndpointIdentificationAlgorithm", "SSL Endpoint Identification Algorithm", "text", "https")}
           </>

@@ -50,6 +50,23 @@ Penjelasan singkat:
 - `KAFKA_CONNECT_URL` adalah endpoint default Kafka Connect yang dipakai saat menu `Add Connector` dijalankan dari dashboard.
 - Jika nanti endpoint Kafka Connect berubah, cukup ubah nilai di `.env`, lalu jalankan ulang servicenya.
 
+### Catatan SSL/SASL Kafka Sink
+
+Saat membuat Sink Kafka dengan protocol `SSL` atau `SASL_SSL`, field truststore/keystore location adalah path di container Kafka Connect, bukan path browser/laptop. Contoh dev memakai `/kafka/secrets/source.truststore.jks` karena folder `secrets` di-mount ke `/kafka/secrets` pada container Connect.
+
+Untuk client lain, siapkan JKS milik client di folder yang di-mount ke Kafka Connect, lalu isi location sesuai path container tersebut, misalnya `/kafka/client-secrets/client-a/source.truststore.jks`.
+
+Untuk menghindari raw password di connector config, pilih `Credential Input Mode` = `ConfigProvider Reference` di form Kafka Sink dan gunakan reference seperti:
+
+```text
+${file:/kafka/secrets/source.properties:sasl.jaas.config}
+${file:/kafka/secrets/source.properties:truststore.password}
+${file:/kafka/secrets/target.properties:sasl.jaas.config}
+${file:/kafka/secrets/target.properties:truststore.password}
+```
+
+Kafka Connect worker harus mengaktifkan FileConfigProvider (`CONFIG_PROVIDERS=file` dan `CONFIG_PROVIDERS_FILE_CLASS=org.apache.kafka.common.config.provider.FileConfigProvider` untuk image Debezium). File properties harus sudah tersedia di container Connect sebelum connector dibuat.
+
 ## 4. Build dan Jalankan Aplikasi
 
 Setelah environment siap, jalankan:

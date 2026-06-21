@@ -167,6 +167,24 @@ ssl.truststore.password=${PASSWORD}
 ssl.truststore.type=JKS
 ssl.endpoint.identification.algorithm=https
 EOF
+
+  cat > "${dir}/source.properties" <<EOF
+sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required username="source-user" password="source-pass";
+truststore.location=/kafka/secrets/source.truststore.jks
+truststore.password=${PASSWORD}
+keystore.location=/kafka/secrets/source.keystore.jks
+keystore.password=${PASSWORD}
+key.password=${PASSWORD}
+EOF
+
+  cat > "${dir}/target.properties" <<EOF
+sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required username="target-user" password="target-pass";
+truststore.location=/kafka/secrets/target.truststore.jks
+truststore.password=${PASSWORD}
+keystore.location=/kafka/secrets/target.keystore.jks
+keystore.password=${PASSWORD}
+key.password=${PASSWORD}
+EOF
 }
 
 install_generated_files() {
@@ -205,4 +223,10 @@ Phase 3 UI values:
 Phase 4 UI values:
 - Source bootstrap: kafka:9096, protocol SASL_SSL, mechanism PLAIN, source-user/source-pass, truststore /kafka/secrets/source.truststore.jks
 - Target bootstrap: kafka-target:9096, protocol SASL_SSL, mechanism PLAIN, target-user/target-pass, truststore /kafka/secrets/target.truststore.jks
+
+Phase 5 ConfigProvider references:
+- Source JAAS: \${file:/kafka/secrets/source.properties:sasl.jaas.config}
+- Source truststore password: \${file:/kafka/secrets/source.properties:truststore.password}
+- Target JAAS: \${file:/kafka/secrets/target.properties:sasl.jaas.config}
+- Target truststore password: \${file:/kafka/secrets/target.properties:truststore.password}
 EOF
