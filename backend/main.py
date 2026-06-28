@@ -37,7 +37,7 @@ def _load_root_env() -> None:
 
 _load_root_env()
 
-app = FastAPI()
+app = FastAPI(root_path="/api")
 
 app.add_middleware(
     CORSMiddleware,

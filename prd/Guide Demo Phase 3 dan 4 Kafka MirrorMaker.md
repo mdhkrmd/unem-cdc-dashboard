@@ -1178,7 +1178,7 @@ Hapus connector demo:
 curl -s -X DELETE http://localhost:8084/connectors/mirror-phase3-ssl
 curl -s -X DELETE http://localhost:8084/connectors/mirror-phase4-saslssl-flat
 curl -s -X DELETE http://localhost:8084/connectors/mirror-phase4-saslssl-wrong
-curl -s -X DELETE http://localhost:8084/connectors/mirror-phase5-configprovider
+curl -s -X DELETE http://localhost:8084/connectors/mirror-phase5-Uploadconfigprovider
 curl -s -X DELETE http://localhost:8084/connectors/mirror-phase5-upload
 ```
 
@@ -1427,3 +1427,5 @@ Phase 5 ConfigProvider:
 - [ ] Connector `mirror-phase5-upload` status `RUNNING` saat memakai uploaded truststore path.
 - [ ] Target consumer baca message dari topic `demo.phase5.upload`.
 - [ ] Manual path tetap bisa dipakai walau fitur upload tersedia.
+
+
