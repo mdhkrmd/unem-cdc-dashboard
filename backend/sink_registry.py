@@ -13,19 +13,12 @@ BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 REGISTRY_PATH = DATA_DIR / "sink_targets.json"
 _REGISTRY_LOCK = Lock()
-LEGACY_SINK_CONNECT_URL = "http://76.13.198.32:18083"
-DEFAULT_SINK_CONNECT_URL = os.getenv("KAFKA_SINK_CONNECT_URL", LEGACY_SINK_CONNECT_URL).strip() or LEGACY_SINK_CONNECT_URL
-DEFAULT_SINK_BOOTSTRAP_SERVERS = os.getenv("KAFKA_SINK_BOOTSTRAP_SERVERS", "kafka-sink:29093").strip() or "kafka-sink:29093"
+DEFAULT_SINK_CONNECT_URL = os.getenv("KAFKA_SINK_CONNECT_URL", "http://kconnect:8083").strip() or "http://kconnect:8083"
+DEFAULT_SINK_BOOTSTRAP_SERVERS = os.getenv("KAFKA_SINK_BOOTSTRAP_SERVERS", "kafka:9093").strip() or "kafka:9093"
 
 
 def _default_sink_description(connect_url: str) -> str:
     return f"Sink Kafka managed via {connect_url}"
-
-
-def _is_legacy_demo_sink_target(item: Dict[str, Any]) -> bool:
-    name = (item.get("name") or "").strip().lower()
-    connect_url = (item.get("connectUrl") or "").strip().rstrip("/")
-    return name == "mirror-source-a-to-sink-b" and connect_url == LEGACY_SINK_CONNECT_URL
 
 
 def _utc_now() -> str:
@@ -52,19 +45,13 @@ def _normalize_output_format(value: Optional[str]) -> str:
 
 def _normalize_sink_target(item: Dict[str, Any]) -> Dict[str, Any]:
     connect_url = _normalize_text(item.get("connectUrl"))
-    if connect_url == LEGACY_SINK_CONNECT_URL:
-        connect_url = DEFAULT_SINK_CONNECT_URL
 
     bootstrap_servers = _normalize_text(item.get("bootstrapServers"))
     if not bootstrap_servers:
         bootstrap_servers = DEFAULT_SINK_BOOTSTRAP_SERVERS
 
     description = _normalize_text(item.get("description"))
-    legacy_descriptions = {
-        _default_sink_description(LEGACY_SINK_CONNECT_URL),
-        "Sink Kafka managed via default runtime endpoint",
-    }
-    if not description or description in legacy_descriptions:
+    if not description or description == "Sink Kafka managed via default runtime endpoint":
         description = _default_sink_description(connect_url or DEFAULT_SINK_CONNECT_URL)
 
     return {
@@ -93,11 +80,7 @@ def load_sink_targets() -> List[Dict[str, Any]]:
     normalized_items = [
         _normalize_sink_target(item)
         for item in data
-        if (
-            isinstance(item, dict)
-            and (item.get("name") or "").strip()
-            and not _is_legacy_demo_sink_target(item)
-        )
+        if isinstance(item, dict) and (item.get("name") or "").strip()
     ]
 
     if normalized_items != data:

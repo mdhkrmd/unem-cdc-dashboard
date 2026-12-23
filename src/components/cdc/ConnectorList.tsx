@@ -60,9 +60,8 @@ import { apiUrl } from "@/lib/api";
 
 const KAFKA_CONNECT_HOST_PORT_STORAGE_KEY = "kafka-connect-host-port";
 const KAFKA_CONNECT_HOST_PORTS_STORAGE_KEY = "kafka-connect-host-ports";
-const OLD_KAFKA_CONNECT_IP = "76.13.21.134";
 const DEFAULT_KAFKA_CONNECT_HOST_PORT =
-  import.meta.env.VITE_DEFAULT_KAFKA_CONNECT_HOST_PORT || "localhost:18083";
+  import.meta.env.VITE_DEFAULT_KAFKA_CONNECT_HOST_PORT || "localhost:8083";
 
 const detectSourceVariant = (values?: Record<string, string>): "default" | "flat" => {
   const transforms = (values?.transforms || "").toLowerCase();
@@ -133,8 +132,7 @@ const getPageRangeLabel = (totalItems: number, currentPage: number, pageSize: nu
 
 const migrateKafkaConnectHostPort = (hostPort: string) => {
   const trimmed = hostPort.trim();
-  if (!trimmed) return DEFAULT_KAFKA_CONNECT_HOST_PORT;
-  return trimmed.replaceAll(OLD_KAFKA_CONNECT_IP, DEFAULT_KAFKA_CONNECT_HOST_PORT.split(":")[0]);
+  return trimmed || DEFAULT_KAFKA_CONNECT_HOST_PORT;
 };
 
 export function ConnectorList() {

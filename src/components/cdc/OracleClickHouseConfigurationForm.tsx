@@ -102,7 +102,7 @@ const fieldHoverDocs: Record<string, string> = {
 const sourceSchema: FormSchema = {
   defaults: {
     name: "oracle-source-clickhouse",
-    "database.hostname": "76.13.192.106",
+    "database.hostname": "db-host",
     "database.port": "1521",
     "database.user": "C##DBZ",
     "database.password": "StrongPass123",
@@ -193,7 +193,7 @@ const sinkSchema: FormSchema = {
     name: "clickhouse-sink-oracle",
     topics: "oracle_ch_flat.SOURCE_CDC.EMPLOYEES",
     "clickhouse.table.name.format": "employees_sink",
-    hostname: "76.13.192.106",
+    hostname: "db-host",
     port: "8123",
     ssl: "false",
     database: "cdc_sink_oracle",

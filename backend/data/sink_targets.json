@@ -1,14 +1,1 @@
-[
-  {
-    "id": "fe0c0e5631ed4f45bee119d8664be53d",
-    "name": "test_employees",
-    "deploymentMode": "managed_connect",
-    "connectUrl": "http://localhost:8084",
-    "bootstrapServers": "kafka-target:9093",
-    "description": "Sink Kafka managed via http://localhost:8084",
-    "outputFormat": "flat",
-    "isActive": true,
-    "createdAt": "2026-06-21T12:51:57.277340+00:00",
-    "updatedAt": "2026-06-21T14:40:26.980520+00:00"
-  }
-]
+[]

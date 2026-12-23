@@ -514,7 +514,7 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
     defaults: {
       name: "postgres-source-connector",
       "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
-      "database.hostname": "76.13.198.32",
+      "database.hostname": "db-host",
       "database.port": "5433",
       "database.user": "postgres",
       "database.password": "postgres",
@@ -594,7 +594,7 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       name: "mysql-source-connector",
       "connector.class": "io.debezium.connector.mysql.MySqlConnector",
       "tasks.max": "1",
-      "database.hostname": "76.13.198.32",
+      "database.hostname": "db-host",
       "database.port": "3306",
       "database.user": "dbuser",
       "database.password": "dbpassword",
@@ -638,7 +638,7 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       name: "mariadb-source-connector",
       "connector.class": "io.debezium.connector.mariadb.MariaDbConnector",
       "tasks.max": "1",
-      "database.hostname": "76.13.198.32",
+      "database.hostname": "db-host",
       "database.port": "3307",
       "database.user": "cdc_user",
       "database.password": "cdc_password",
@@ -682,7 +682,7 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       name: "mssql-source-connector-v2",
       "connector.class": "io.debezium.connector.sqlserver.SqlServerConnector",
       "database.encrypt": "false",
-      "database.hostname": "76.13.198.32",
+      "database.hostname": "db-host",
       "database.names": "TestDatabase",
       "database.port": "11433",
       "database.user": "SA",
@@ -753,7 +753,7 @@ const sourceSchemas: Record<SourceDbType, FormSchema> = {
       name: "oracle-source-connector",
       "connector.class": "io.debezium.connector.oracle.OracleConnector",
       "tasks.max": "1",
-      "database.hostname": "76.13.198.32",
+      "database.hostname": "db-host",
       "database.port": "1521",
       "database.user": "C##DBZ",
       "database.password": "StrongPass123",
@@ -880,7 +880,7 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
       "tasks.max": "1",
       topics: "dbz.cdc_source.orders",
-      "connection.url": "jdbc:postgresql://76.13.198.32:5433/test_cdc_sink",
+      "connection.url": "jdbc:postgresql://db-host:5433/test_cdc_sink",
       "connection.username": "postgres",
       "connection.password": "postgres",
       "insert.mode": "upsert",
@@ -912,7 +912,7 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
       "tasks.max": "1",
       topics: "samplev2.TestDatabase.dbo.orders_v2",
-      "connection.url": "jdbc:mysql://76.13.198.32:3306/test_cdc_sink_mysql?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&tcpKeepAlive=true&connectTimeout=10000&socketTimeout=60000&autoReconnect=true",
+      "connection.url": "jdbc:mysql://db-host:3306/test_cdc_sink_mysql?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&tcpKeepAlive=true&connectTimeout=10000&socketTimeout=60000&autoReconnect=true",
       "connection.driver": "com.mysql.cj.jdbc.Driver",
       "connection.username": "dbuser",
       "connection.password": "dbpassword",
@@ -960,7 +960,7 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
       "tasks.max": "1",
       topics: "orc.ORACLECDC.ORDERS",
-      "connection.url": "jdbc:mariadb://76.13.198.32:3307/mariadb_cdc?tcpKeepAlive=true&connectTimeout=10000&socketTimeout=60000&autoReconnect=true",
+      "connection.url": "jdbc:mariadb://db-host:3307/mariadb_cdc?tcpKeepAlive=true&connectTimeout=10000&socketTimeout=60000&autoReconnect=true",
       "connection.driver": "org.mariadb.jdbc.Driver",
       "connection.username": "cdc_user",
       "connection.password": "cdc_password",
@@ -1008,7 +1008,7 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
       "tasks.max": "1",
       topics: "orc.ORACLECDC.ORDERS",
-      "connection.url": "jdbc:sqlserver://76.13.198.32:11433;databaseName=TestDatabase;encrypt=false;trustServerCertificate=true",
+      "connection.url": "jdbc:sqlserver://db-host:11433;databaseName=TestDatabase;encrypt=false;trustServerCertificate=true",
       "connection.username": "SA",
       "connection.password": "MyStrongPassword123!",
       "insert.mode": "upsert",
@@ -1030,7 +1030,7 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
       "tasks.max": "1",
       topics: "dbz.mariadb_cdc.orders",
-      "connection.url": "jdbc:oracle:thin:@//76.13.198.32:1521/XEPDB1",
+      "connection.url": "jdbc:oracle:thin:@//db-host:1521/XEPDB1",
       "connection.driver": "oracle.jdbc.OracleDriver",
       "connection.username": "ORACLECDC",
       "connection.password": "YourPassword123",
@@ -1056,7 +1056,7 @@ const sinkSchemas: Record<DbType, FormSchema> = {
       topics: "samplev2.TestDatabase.dbo.orders_v2",
       topic2TableMap: "samplev2.TestDatabase.dbo.orders_v2=orders_cdc_final",
       "clickhouse.table.name.format": "orders_cdc_final",
-      hostname: "76.13.198.32",
+      hostname: "db-host",
       port: "8123",
       ssl: "false",
       database: "clickhouse_cdc",
@@ -1519,7 +1519,7 @@ export function ConfigurationForm({
               className="mt-1 bg-background font-mono text-sm"
               value={config[SINK_CONNECTION_HOST_KEY] || ""}
               onChange={(e) => handleChange(SINK_CONNECTION_HOST_KEY, e.target.value)}
-              placeholder="76.13.192.106"
+              placeholder="db-host"
             />
           </div>
           <div>

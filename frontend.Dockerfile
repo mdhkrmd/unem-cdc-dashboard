@@ -6,11 +6,9 @@ COPY package*.json ./
 RUN npm ci
 
 COPY . .
+ARG VITE_DEFAULT_KAFKA_CONNECT_HOST_PORT=localhost:8083
+ENV VITE_DEFAULT_KAFKA_CONNECT_HOST_PORT=$VITE_DEFAULT_KAFKA_CONNECT_HOST_PORT
 RUN npm run build
-
-FROM build AS source_snapshot
-
-RUN rm -rf /app/node_modules /app/dist
 
 FROM nginx:1.27-alpine
 
@@ -20,7 +18,6 @@ WORKDIR /usr/share/nginx/html
 
 COPY nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist ./
-COPY --from=source_snapshot /app /opt/project
 
 EXPOSE 80
 

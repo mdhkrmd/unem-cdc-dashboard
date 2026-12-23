@@ -1265,7 +1265,7 @@ export function KafkaSinkConfigurationForm({
                   className="mt-1 bg-background font-mono text-sm"
                   value={connectIp}
                   onChange={(e) => setConnectIp(e.target.value)}
-                  placeholder="76.13.198.32"
+                  placeholder="kafka-connect-host"
                 />
               </div>
               <div>
@@ -1284,7 +1284,7 @@ export function KafkaSinkConfigurationForm({
                   className="mt-1 bg-background font-mono text-sm"
                   value={connectPort}
                   onChange={(e) => setConnectPort(e.target.value)}
-                  placeholder="18083"
+                  placeholder="8083"
                 />
               </div>
             </div>

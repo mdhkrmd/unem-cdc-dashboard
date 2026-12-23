@@ -731,7 +731,7 @@ networks:
       VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
     extra_hosts:
       - "host.docker.internal:host-gateway"
-      - "kafka:\${SOURCE_KAFKA_IP:-76.13.198.32}"
+      - "kafka:\${SOURCE_KAFKA_IP:-your-source-kafka-ip}"
     networks:
       - sinknet
 
