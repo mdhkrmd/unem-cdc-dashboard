@@ -114,7 +114,7 @@ const sourceSchema: FormSchema = {
     "snapshot.mode": "initial",
     "decimal.handling.mode": "double",
     zeroScaleColumns: "EMPLOYEE_ID,DEPARTMENT_ID",
-    "schema.history.internal.kafka.bootstrap.servers": "kafka:9093",
+    "schema.history.internal.kafka.bootstrap.servers": "192.168.101.25:19092",
     "schema.history.internal.kafka.topic": "schema-changes.oracle_ch_flat.employees",
     "key.converter": "org.apache.kafka.connect.json.JsonConverter",
     "key.converter.schemas.enable": "false",
