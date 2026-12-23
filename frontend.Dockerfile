@@ -16,8 +16,11 @@ RUN apk add --no-cache bash
 
 WORKDIR /usr/share/nginx/html
 
-COPY nginx/default.conf /etc/nginx/conf.d/default.conf
+COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist ./
+
+ENV BACKEND_UPSTREAM=http://backend:8000
+ENV NGINX_ENVSUBST_FILTER=^BACKEND_UPSTREAM$
 
 EXPOSE 80
 

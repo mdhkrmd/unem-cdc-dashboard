@@ -4,6 +4,8 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     container_name: cdc-dashboard-backend
+    ports:
+      - "${BACKEND_PORT:-8086}:8000"
     environment:
       KAFKA_CONNECT_URL: ${KAFKA_CONNECT_URL:-http://kconnect:8083}
       SCHEMA_REGISTRY_URL: ${SCHEMA_REGISTRY_URL:-http://schema-registry:8081}
@@ -26,6 +28,8 @@ services:
     container_name: cdc-dashboard-frontend
     depends_on:
       - backend
+    environment:
+      BACKEND_UPSTREAM: ${BACKEND_UPSTREAM:-http://backend:8000}
     ports:
       - "${DASHBOARD_PORT:-8085}:80"
     restart: unless-stopped
