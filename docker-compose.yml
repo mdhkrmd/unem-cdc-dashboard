@@ -15,9 +15,6 @@ services:
       CONNECT_SECRET_MAX_UPLOAD_BYTES: ${CONNECT_SECRET_MAX_UPLOAD_BYTES:-10485760}
     volumes:
       - ./uploads/connect-secrets:/app/uploads/connect-secrets:z
-    networks:
-      - default
-      - cdc_kafka_net
     restart: unless-stopped
 
   frontend:
@@ -31,11 +28,4 @@ services:
       - backend
     ports:
       - "${DASHBOARD_PORT:-8085}:80"
-    networks:
-      - default
     restart: unless-stopped
-
-networks:
-  cdc_kafka_net:
-    name: cdc_kafka_net
-    external: true
