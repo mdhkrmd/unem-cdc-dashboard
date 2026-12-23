@@ -1,4 +1,4 @@
-FROM node:22-alpine AS build
+FROM docker.io/library/node:22-alpine AS build
 
 WORKDIR /app
 
@@ -10,7 +10,7 @@ ARG VITE_DEFAULT_KAFKA_CONNECT_HOST_PORT=localhost:8083
 ENV VITE_DEFAULT_KAFKA_CONNECT_HOST_PORT=$VITE_DEFAULT_KAFKA_CONNECT_HOST_PORT
 RUN npm run build
 
-FROM nginx:1.27-alpine
+FROM docker.io/library/nginx:1.27-alpine
 
 RUN apk add --no-cache bash
 
